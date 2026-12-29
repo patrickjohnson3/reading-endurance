@@ -1520,6 +1520,40 @@ try {
     await p.evaluate('const saveButton = document.querySelector("#feedback-form [name=skip]"); saveButton.click(); saveButton.click();');
     await p.wait('#start-form'); assert.equal((await p.data()).sessions.length, before + 1);
   });
+  await test('a failed Finish freezes the read until Retry saves pending feedback', async () => {
+    const reader = await page(await context());
+    try {
+      await reader.set('#setup-cue', 'off'); await reader.click('#setup-form [type=submit]'); await reader.wait('#start-form');
+      await reader.click('#start-form [type=submit]'); await reader.wait('#timer'); await reader.advance(30000);
+      const checkpoint = await reader.data();
+      const finishAt = await reader.evaluate(`window.originalSet = Storage.prototype.setItem;
+        Storage.prototype.setItem = function(key, value) {
+          if (key === 'reading-endurance-v1') throw new Error('quota');
+          return originalSet.call(this, key, value);
+        };
+        testClock.advance(1000);
+        Date.now()`);
+      await reader.click('[data-action=finish]'); await reader.wait('#feedback-form');
+      await reader.wait('#storage-error');
+      assert.deepEqual(await reader.data(), checkpoint, 'A failed Finish must leave the previous checkpoint intact');
+      await reader.advance(60000);
+      await reader.evaluate('Storage.prototype.setItem = originalSet'); await reader.click('[data-action=retry-storage]');
+      const pending = await reader.data();
+      assert.deepEqual(pending.sessions, checkpoint.sessions);
+      assert.equal(pending.active.id, checkpoint.active.id);
+      assert.equal(pending.active.state, 'awaiting-feedback');
+      assert.equal(pending.active.activeMs, 31000, 'Retry must preserve time as of Finish');
+      assert.equal(pending.active.finishedAt, finishAt);
+      await reader.send('Page.reload'); await reader.wait('#feedback-form');
+      assert.deepEqual(await reader.data(), pending, 'Retry must make the finished read recoverable without correction');
+      await reader.evaluate('const save = document.querySelector("#feedback-form [name=skip]"); save.click(); save.click()');
+      await reader.wait('#start-form');
+      const saved = await reader.data();
+      assert.equal(saved.active, null);
+      assert.deepEqual(saved.sessions.map(({ id, activeMs, finishedAt }) => ({ id, activeMs, finishedAt })),
+        [{ id: checkpoint.active.id, activeMs: 31000, finishedAt: finishAt }]);
+    } finally { await close(reader); }
+  });
   await test('modal storage failures expose recovery and retain unsaved feedback', async () => {
     const editorContext = await context();
     const editor = await page(editorContext);
