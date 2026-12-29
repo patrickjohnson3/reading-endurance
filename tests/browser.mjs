@@ -588,13 +588,13 @@ try {
         for (const zone of [timezoneId, 'UTC']) {
           await reader.send('Emulation.setTimezoneOverride', { timezoneId: zone });
           const expected = await reader.evaluate(`Object.fromEntries(JSON.parse(localStorage.getItem('reading-endurance-v1')).sessions.map(s =>
-            [s.id, { duration: (s.activeMs / 60000).toLocaleString(undefined, { maximumFractionDigits: 1 }),
+            [s.order, { duration: (s.activeMs / 60000).toLocaleString(undefined, { maximumFractionDigits: 1 }),
               timestamp: new Date(s.finishedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }]))`);
           await reader.evaluate('formatSetups = 0');
           await reader.click('[data-view=progress]');
           const setups = await reader.evaluate('formatSetups');
           const rows = await reader.evaluate(`[...document.querySelectorAll('.history li')].map(row => ({
-            id: row.querySelector('[data-action=edit]').dataset.id,
+            order: Number(row.dataset.order),
             title: row.querySelector('.record-title strong').textContent,
             timestamp: row.querySelector('.record-title span').textContent,
             edit: row.querySelector('[data-action=edit]').getAttribute('aria-label'),
@@ -602,8 +602,8 @@ try {
           }))`);
           assert.ok(rows.length > 0);
           for (const row of rows) {
-            assert.ok(row.title.startsWith(`${expected[row.id].duration} min`), locale);
-            assert.equal(row.timestamp, expected[row.id].timestamp, locale);
+            assert.ok(row.title.startsWith(`${expected[row.order].duration} min`), locale);
+            assert.equal(row.timestamp, expected[row.order].timestamp, locale);
             assert.ok(row.edit.includes(row.title) && row.edit.includes(row.timestamp), 'Edit must retain the localized read identity');
             assert.ok(row.remove.includes(row.title) && row.remove.includes(row.timestamp), 'Delete must retain the localized read identity');
           }
@@ -1195,13 +1195,13 @@ try {
       }
       const data = { ...fixture, active: null, targetChanges: [], nextOrder: 66,
         settings: { ...fixture.settings, cue: 'off', keepScreenAwake: false }, sessions: [...chronological].reverse() };
-      const expectedIds = chronological.map(s => s.id).reverse();
+      const expectedOrders = chronological.map(s => s.order).reverse();
       const totalMs = chronological.reduce((sum, s) => sum + s.activeMs, 0);
       await reader.evaluate(`localStorage.setItem('reading-endurance-v1', ${JSON.stringify(JSON.stringify(data))})`);
       await reader.send('Page.reload'); await reader.wait('#start-form');
       await reader.click('[data-view=progress]');
-      const ids = () => reader.evaluate(`[...document.querySelectorAll('.history > li')].map(row => row.querySelector('[data-action=edit]').dataset.id)`);
-      assert.deepEqual(await ids(), expectedIds.slice(0, 30), 'Initial history must be limited to the latest 30, newest first');
+      const orders = () => reader.evaluate(`[...document.querySelectorAll('.history > li')].map(row => Number(row.dataset.order))`);
+      assert.deepEqual(await orders(), expectedOrders.slice(0, 30), 'Initial history must be limited to the latest 30, newest first');
       assert.equal(await reader.evaluate('document.querySelectorAll(".chart > li").length'), 30);
       const expectedMinutes = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format(totalMs / 60000);
       const metrics = await reader.evaluate('[...document.querySelectorAll(".metric")].map(e => e.innerText)');
@@ -1233,8 +1233,8 @@ try {
       assert.equal(await reader.evaluate('document.activeElement.matches(":focus-visible")'), true);
       const scroll = await reader.evaluate('({x:scrollX,y:scrollY})');
       await reader.press('Enter');
-      assert.deepEqual(await ids(), expectedIds.slice(0, 60), 'Loading must append exactly the next batch, including timestamp ties');
-      assert.equal(await reader.evaluate('document.activeElement.dataset.id'), expectedIds[30]);
+      assert.deepEqual(await orders(), expectedOrders.slice(0, 60), 'Loading must append exactly the next batch, including timestamp ties');
+      assert.equal(await reader.evaluate('Number(document.activeElement.dataset.order)'), expectedOrders[30]);
       assert.equal(await reader.evaluate('document.activeElement.matches(":focus-visible")'), true);
       assert.deepEqual(await reader.evaluate('({x:scrollX,y:scrollY})'), scroll, 'Loading must retain the reading position');
       assert.equal(await reader.evaluate('document.querySelector(".history > li:first-child details").open'), true, 'Existing row state must survive loading');
@@ -1243,27 +1243,62 @@ try {
       assert.deepEqual(await reader.evaluate('[...document.querySelectorAll(".metric")].map(e => e.innerText)'), metrics);
       await reader.press('Tab');
       assert.equal(await reader.evaluate('document.activeElement.tagName'), 'SUMMARY');
-      assert.equal(await reader.evaluate('document.activeElement.closest("li").dataset.id'), expectedIds[30], 'Keyboard navigation must continue within the first newly loaded read');
-      await reader.click('[data-action=edit][data-id="history-6"]'); await reader.wait('#edit-form');
+      assert.equal(await reader.evaluate('Number(document.activeElement.closest("li").dataset.order)'), expectedOrders[30], 'Keyboard navigation must continue within the first newly loaded read');
+      await reader.click('.history li[data-order="7"] [data-action=edit]'); await reader.wait('#edit-form');
       await reader.click('#edit-form [value=comfortable]'); await reader.click('#edit-form [type=submit]');
-      assert.deepEqual(await ids(), expectedIds.slice(0, 60), 'Saving an older read must retain the expanded range');
+      assert.deepEqual(await orders(), expectedOrders.slice(0, 60), 'Saving an older read must retain the expanded range');
       assert.equal((await reader.data()).sessions.find(s => s.id === 'history-6').outcome, 'comfortable');
-      await reader.click('[data-action=delete][data-id="history-5"]'); await reader.click('#confirm-form [type=submit]');
-      const remainingIds = expectedIds.filter(id => id !== 'history-5');
-      assert.deepEqual(await ids(), remainingIds.slice(0, 60));
+      await reader.click('.history li[data-order="6"] [data-action=delete]'); await reader.click('#confirm-form [type=submit]');
+      const remainingOrders = expectedOrders.filter(order => order !== 6);
+      assert.deepEqual(await orders(), remainingOrders.slice(0, 60));
       await reader.click('[data-action=earlier-reads]');
-      assert.deepEqual(await ids(), remainingIds, 'The short final batch must expose every remaining saved read exactly once');
+      assert.deepEqual(await orders(), remainingOrders, 'The short final batch must expose every remaining saved read exactly once');
       assert.equal(await reader.evaluate('!!document.querySelector("[data-action=earlier-reads]")?.getClientRects().length'), false);
       assert.match(await reader.evaluate('document.querySelector("#history-status").textContent'), /Showing 64 of 64/);
       await reader.click('[data-view=read]'); await reader.click('[data-view=progress]');
-      assert.deepEqual(await ids(), remainingIds.slice(0, 30), 'A new visit starts with a bounded list again');
+      assert.deepEqual(await orders(), remainingOrders.slice(0, 30), 'A new visit starts with a bounded list again');
       const saved = await reader.data();
       for (const count of [30, 0]) {
         const short = { ...saved, sessions: saved.sessions.slice(0, count) };
         await reader.evaluate(`localStorage.setItem('reading-endurance-v1', ${JSON.stringify(JSON.stringify(short))})`);
         await reader.send('Page.reload'); await reader.wait('#start-form'); await reader.click('[data-view=progress]');
-        assert.equal((await ids()).length, count);
+        assert.equal((await orders()).length, count);
         assert.equal(await reader.has('[data-action=earlier-reads]'), false, 'A complete or empty list needs no load control');
+      }
+    } finally { await close(reader); }
+  });
+  await test('history actions preserve imported IDs across HTML parsing', async () => {
+    const reader = await page(await context());
+    try {
+      await reader.wait('#setup-form'); await reader.click('#setup-form [type=submit]'); await reader.wait('#start-form');
+      const fixture = JSON.parse(await readFile(join(root, 'tests/fixtures/reading-endurance-v1.json'), 'utf8'));
+      const ids = ['read\nid', 'read\rid', 'read\ufffdid', 'read\0id'];
+      const sessions = ids.map((id, i) => ({ ...fixture.sessions[0], id, order: i + 1,
+        activeMs: (i + 1) * 60000, outcome: 'comfortable', engagedMinutes: null }));
+      const data = { ...(await reader.data()), sessions, nextOrder: sessions.length + 1 };
+      await reader.click('[data-view=settings]');
+      await reader.evaluate(`(() => {
+        const input = document.querySelector('#import-file');
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([${JSON.stringify(JSON.stringify(data))}], 'reading.json'));
+        input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await reader.wait('#confirm-form'); await reader.click('#confirm-form [type=submit]'); await reader.wait('#start-form');
+      await reader.click('[data-view=progress]');
+      for (const i of [3, 1]) {
+        const row = '.history li:nth-child(' + (i === 3 ? 1 : 2) + ')';
+        const duration = i + 1;
+        assert.match(await reader.evaluate('document.querySelector(' + JSON.stringify(row + ' strong') + ').textContent'), new RegExp('^' + duration + ' min'));
+        await reader.click(row + ' [data-action=edit]'); await reader.wait('#edit-form');
+        assert.match(await reader.evaluate('document.querySelector("#dialog > p").textContent'), new RegExp('^' + duration + ' active minutes'));
+        await reader.click('#edit-form [value=challenging]'); await reader.click('#edit-form [type=submit]');
+        sessions[i] = { ...sessions[i], outcome: 'challenging' };
+        assert.deepEqual((await reader.data()).sessions, sessions, 'Only the selected imported ID may be edited');
+        await reader.click(row + ' [data-action=delete]'); await reader.wait('#confirm-form');
+        assert.match(await reader.evaluate('document.querySelector("#dialog > p").textContent'), new RegExp('^' + duration + ' min'));
+        await reader.click('#confirm-form [type=submit]');
+        sessions.splice(i, 1);
+        assert.deepEqual((await reader.data()).sessions, sessions, 'Only the selected imported ID may be deleted');
       }
     } finally { await close(reader); }
   });
@@ -1279,7 +1314,7 @@ try {
       const saved = await history.data();
       await history.click('[data-view=progress]');
       const rows = await history.evaluate(`[...document.querySelectorAll('.history li')].map(row => ({
-        id: row.querySelector('[data-action=delete]').dataset.id,
+        order: Number(row.dataset.order),
         title: row.querySelector('.record-title strong').textContent,
         timestamp: row.querySelector('.record-title span').textContent
       }))`);
@@ -1292,7 +1327,7 @@ try {
         }
       }
       const selected = rows[1];
-      const deleteSelector = `[data-action=delete][data-id="${selected.id}"]`;
+      const deleteSelector = `.history li[data-order="${selected.order}"] [data-action=delete]`;
       await history.send('Page.bringToFront'); await tabTo(history, deleteSelector); await history.press('Enter');
       assert.equal(await history.evaluate('document.activeElement.dataset.action'), 'close-dialog', 'Deletion must still initially focus Cancel');
       const modal = await history.send('Accessibility.getFullAXTree');
@@ -1305,7 +1340,7 @@ try {
       const shot = await history.send('Page.captureScreenshot', { format: 'png' });
       await writeFile(join(screenshots, 'delete-read-context.png'), Buffer.from(shot.data, 'base64'));
       await history.press('Escape');
-      assert.equal(await history.evaluate('document.activeElement.dataset.id'), selected.id);
+      assert.equal(await history.evaluate('Number(document.activeElement.closest("li").dataset.order)'), selected.order);
       assert.deepEqual(await history.data(), saved, 'Cancellation must preserve all records');
       await history.press('Enter'); await history.press('Tab'); await history.press('Enter');
       await until(async () => (await history.data()).sessions.length === 1, 'selected record deletion');

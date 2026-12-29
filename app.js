@@ -231,12 +231,12 @@ function recordMarkers(s) {
 
 function renderHistoryRecord(s) {
   const description = escape(readDescription(s));
-  return `<li data-id="${escape(s.id)}" tabindex="-1"><div class="record-title"><strong>${minutes(s.activeMs)} min · ${modeNames[s.mode]}</strong><span>${timestamp(s.finishedAt)}</span></div>
+  return `<li data-order="${s.order}" tabindex="-1"><div class="record-title"><strong>${minutes(s.activeMs)} min · ${modeNames[s.mode]}</strong><span>${timestamp(s.finishedAt)}</span></div>
     <p>${outcomeNames[s.outcome] || 'No feedback'}${recordMarkers(s) ? ` · ${recordMarkers(s)}` : ''}</p>
     ${s.targetMinutes !== null ? `<p>Chosen target ${s.targetMinutes} min · Prescribed ${s.prescribedTarget} min</p>` : ''}
     ${s.engagedMinutes !== null ? `<p>Following the text: about ${s.engagedMinutes} active minutes, self-reported</p>` : ''}
     <details><summary>Cue record</summary><p>Confidence deadline: ${s.confidence.passed ? 'passed' : 'not reached'}. Delivery: ${s.confidence.attempted ? 'attempted' : 'not attempted'}. ${s.targetCue ? `Target delivery: ${s.targetSignal.attempted ? 'attempted' : 'not attempted'}.` : ''} A request does not confirm that a cue was felt or heard.</p></details>
-    <div class="actions"><button type="button" data-action="edit" data-id="${escape(s.id)}" aria-label="Edit feedback for ${description}">Edit feedback</button><button type="button" data-action="delete" data-id="${escape(s.id)}" aria-label="Delete read: ${description}">Delete…</button></div></li>`;
+    <div class="actions"><button type="button" data-action="edit" aria-label="Edit feedback for ${description}">Edit feedback</button><button type="button" data-action="delete" aria-label="Delete read: ${description}">Delete…</button></div></li>`;
 }
 
 function renderProgress() {
@@ -457,7 +457,7 @@ async function startRead(form) {
   syncScreenWakeLock();
 }
 
-function saveFeedback(form, skip, editedId) {
+function saveFeedback(form, skip, editedOrder) {
   // Skipping feedback bypasses an irrelevant estimate, but duration confirmation stays required.
   if (form.elements.corrected && !form.elements.corrected.reportValidity()) return;
   const formData = new FormData(form);
@@ -466,9 +466,9 @@ function saveFeedback(form, skip, editedId) {
   const estimate = outcome === 'lost' && estimateText !== '' ? Number(estimateText) : null;
   try {
     let next;
-    if (editedId) {
+    if (editedOrder !== undefined) {
       next = structuredClone(db);
-      const record = next.sessions.find(s => s.id === editedId);
+      const record = next.sessions.find(s => s.order === editedOrder);
       if (!record) return;
       record.outcome = outcome; record.engagedMinutes = estimate;
       validateData(next);
@@ -484,9 +484,9 @@ function saveFeedback(form, skip, editedId) {
     }
     if (!next || !persist(next)) return;
     clock = null;
-    if (editedId) dialog.close(); else view = 'read';
+    if (editedOrder !== undefined) dialog.close(); else view = 'read';
     render();
-    announce(`${editedId ? 'Feedback updated' : 'Read saved'}. Training recommendation: ${rec()} minutes.`);
+    announce(`${editedOrder !== undefined ? 'Feedback updated' : 'Read saved'}. Training recommendation: ${rec()} minutes.`);
   } catch (error) { announce(error.message); }
 }
 
@@ -564,7 +564,8 @@ document.addEventListener('submit', event => {
     next.settings.setup = true; next.settings.initialTarget = Number(values.get('initialTarget'));
     if (persist(next)) { render(); announce('Ready when you are.'); }
   } else if (form.id === 'start-form') startRead(form);
-  else if (form.id === 'feedback-form' || form.id === 'edit-form') saveFeedback(form, event.submitter?.name === 'skip', form.dataset.id);
+  else if (form.id === 'feedback-form' || form.id === 'edit-form')
+    saveFeedback(form, event.submitter?.name === 'skip', form.id === 'edit-form' ? Number(form.dataset.order) : undefined);
   else if (form.id === 'recovery-form') continueRecoveredRead(form);
 });
 
@@ -685,12 +686,14 @@ document.addEventListener('click', async event => {
       clock = null; needsRecovery = false; stopCue(); render(); announce('Read discarded.');
     });
   } else if (action === 'edit') {
-    const record = db.sessions.find(s => s.id === button.dataset.id);
+    const order = Number(button.closest('li').dataset.order);
+    const record = db.sessions.find(s => s.order === order);
     if (!record) return;
     openDialog(`<h2 id="dialog-title">Edit feedback</h2><p>${minutes(record.activeMs)} active minutes · ${timestamp(record.finishedAt)}</p>
-      <form id="edit-form" data-id="${escape(record.id)}">${feedbackFields(record)}<div class="actions"><button type="button" data-action="close-dialog">Cancel</button><button type="submit" class="primary">Save feedback</button><button type="submit" name="skip" value="yes" formnovalidate>Remove feedback</button></div></form>`);
+      <form id="edit-form" data-order="${record.order}">${feedbackFields(record)}<div class="actions"><button type="button" data-action="close-dialog">Cancel</button><button type="submit" class="primary">Save feedback</button><button type="submit" name="skip" value="yes" formnovalidate>Remove feedback</button></div></form>`);
   } else if (action === 'delete') {
-    const record = db.sessions.find(s => s.id === button.dataset.id);
+    const order = Number(button.closest('li').dataset.order);
+    const record = db.sessions.find(s => s.order === order);
     if (!record) return;
     confirmAction('Delete this read?', `${readDescription(record)}. The read will be removed and training will be recalculated from the remaining history.`, 'Delete read', () => {
       const next = structuredClone(db); next.sessions = next.sessions.filter(s => s.id !== record.id);
