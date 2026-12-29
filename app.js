@@ -587,24 +587,27 @@ document.addEventListener('change', async event => {
   }
   syncCollision();
   if (event.target.name === 'corrected') syncEstimate(event.target.form);
-  if (event.target.id !== 'import-file') return;
+  const input = event.target;
+  if (input.id !== 'import-file') return;
   const sequence = ++importSequence;
-  const file = event.target.files[0];
-  event.target.value = '';
-  if (!file) return;
+  const isCurrentImport = () => sequence === importSequence && input.isConnected &&
+    locked && !corrupt && !db.active && view === 'settings';
+  const file = input.files[0];
+  input.value = '';
+  if (!file || !isCurrentImport()) return;
   try {
     if (file.size > 20000000) throw new Error('This file is too large. Choose a Reading Endurance export smaller than 20 MB.');
     const contents = await file.text();
-    if (sequence !== importSequence) return;
+    if (!isCurrentImport()) return;
     const imported = validateData(JSON.parse(contents));
     confirmAction('Replace local data?', `Import ${imported.sessions.length} saved reads, settings, and any pending read. Your current local data will be replaced. Export it first if you want to keep it.`, 'Replace local data', () => {
-      if (sequence !== importSequence) return;
+      if (!isCurrentImport()) return;
       if (!persist(imported)) return false;
       clock = null; needsRecovery = !!db.active && db.active.state !== 'awaiting-feedback';
       view = 'read'; normalizeCue(); render(); announce('Data imported.');
     });
   } catch (error) {
-    if (sequence === importSequence) announce(error.message || 'The JSON file could not be read. Existing data has been kept.');
+    if (isCurrentImport()) announce(error.message || 'The JSON file could not be read. Existing data has been kept.');
   }
 });
 

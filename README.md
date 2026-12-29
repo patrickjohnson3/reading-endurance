@@ -697,8 +697,8 @@ If storage cannot be read at all, that export can also fail.
 
 Import reads the selected file locally, rejects files above 20,000,000 bytes,
 parses/validates before showing Replace confirmation, and writes only on confirmation.
-Only the most recently selected file can show a confirmation or read/validation error;
-an older file read completing later is ignored.
+Only the most recently selected file can show a confirmation or read/validation error.
+Leaving Settings cancels a pending import.
 Unknown fields are removed. Import replaces the complete store; it does not merge.
 Imported running/paused reads require recovery; pending finished reads show feedback.
 Deleting a read or editing/removing its feedback recalculates training from remaining

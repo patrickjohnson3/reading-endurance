@@ -1718,6 +1718,36 @@ try {
       assert.ok((await reader.evaluate('document.querySelector("#edit-form .estimate .help").textContent')).startsWith('Between 0 and 1.13 minutes.'));
     } finally { await close(reader); }
   });
+  await test('leaving Settings cancels a pending import', async () => {
+    const reader = await page(await context());
+    try {
+      await reader.wait('#setup-form'); await reader.click('#setup-form [type=submit]'); await reader.wait('#start-form');
+      await reader.click('[data-view=settings]');
+      const backup = JSON.stringify(await reader.data());
+      await reader.evaluate(`(() => {
+        const originalText = File.prototype.text;
+        File.prototype.text = function() {
+          return originalText.call(this).then(text => new Promise(resolve => {
+            window.finishImport = () => resolve(text);
+          }));
+        };
+        const input = document.querySelector('#import-file');
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([${JSON.stringify(backup)}], 'reading.json'));
+        input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await until(() => reader.evaluate('typeof finishImport === "function"'), 'pending import');
+      await reader.click('[data-view=read]'); await reader.click('#start-form [type=submit]'); await reader.wait('#timer');
+      await reader.advance(30000);
+      const active = await reader.data();
+      await reader.evaluate('finishImport(); new Promise(resolve => setTimeout(resolve, 0))');
+      assert.equal(await reader.evaluate('document.querySelector("#dialog").open'), false, 'An old import must not interrupt the new read');
+      assert.deepEqual(await reader.data(), active);
+      await reader.click('[data-action=finish]'); await reader.wait('#feedback-form');
+      await reader.click('#feedback-form [name=skip]'); await reader.wait('#start-form');
+      assert.equal((await reader.data()).sessions[0].activeMs, 30000);
+    } finally { await close(reader); }
+  });
   await test('only the latest selected import can show confirmation or errors', async () => {
     for (const olderValid of [true, false]) {
       const reader = await page(await context());
