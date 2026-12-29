@@ -79,6 +79,13 @@ const injection = (unsupported, wakeMode) => `
     Object.defineProperty(performance, 'now', { value: () => elapsed });
     const saveClock = () => sessionStorage.setItem('reading-test-clock', JSON.stringify({epoch,elapsed,clockShift}));
     window.testClock = { advance: ms => { elapsed += ms; saveClock(); }, shift: ms => { clockShift += ms; saveClock(); } };
+    // Observe the app's real interval without changing when Chrome runs it.
+    const setInterval = window.setInterval.bind(window);
+    window.intervalSamples = 0;
+    window.setInterval = (callback, delay, ...args) => setInterval(function (...params) {
+      callback.apply(this, params);
+      window.intervalSamples++;
+    }, delay, ...args);
     window.cueCalls = [];
     window.audioCalls = { contexts: 0, tones: 0, resumes: 0, cancellations: 0 };
     window.audioActivation = [];
@@ -171,7 +178,10 @@ async function page(contextId, unsupported = false, url = origin, wakeMode = nul
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode });
   };
   const data = () => evaluate(`JSON.parse(localStorage.getItem('reading-endurance-v1'))`);
-  const advance = async ms => { await evaluate(`testClock.advance(${ms})`); await delay(320); };
+  const advance = async ms => {
+    const samples = await evaluate(`testClock.advance(${ms}); window.intervalSamples`);
+    await until(() => evaluate(`window.intervalSamples > ${samples}`), 'timer callback after advancing the clock');
+  };
   const navigate = async () => { await send('Page.navigate', { url }); await wait('#main h1'); };
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await navigate();
