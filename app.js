@@ -264,6 +264,7 @@ function renderProgress() {
 }
 
 function renderSettings() {
+  const target = rec();
   return `<p class="eyebrow">Make it work for you</p><h1>Settings.</h1>
     <p class="help">Changes save automatically. For a training target, leave the field or press Enter.</p>
     <form id="cue-form" class="panel"><h2>One quiet confidence cue</h2>${cueSelect('settings-cue', db.settings.cue)}
@@ -272,7 +273,7 @@ function renderSettings() {
     <label class="check"><input type="checkbox" id="keep-screen-awake" name="keepScreenAwake" ${db.settings.keepScreenAwake ? 'checked' : ''} ${!screenWakeAvailable ? 'disabled' : ''} aria-describedby="screen-wake-help"><span>Keep screen awake while reading</span></label>
     <p class="help" id="screen-wake-help">${screenWakeAvailable ? 'Off by default. Prevents automatic screen sleep only while this page is visible and a read is running. Uses more battery. You can still lock the screen manually; your browser or device may refuse or release the wake lock.' : 'Keeping the screen awake is unavailable in this browser. Reads and cues still work without it; use your device’s screen timeout setting if needed.'}</p>
     </form>
-    <form id="target-form" class="panel"><h2>Training target</h2><p>Current recommendation: <span id="settings-recommendation">${rec()}</span> minutes.</p><label class="field"><span>Set a new recommendation</span><div class="row"><input type="number" name="target" min="2" max="60" step="1" value="${rec()}" required aria-describedby="settings-target-help"><span>minutes</span></div></label>
+    <form id="target-form" class="panel"><h2>Training target</h2><p>Current recommendation: <span id="settings-recommendation">${target}</span> minutes.</p><label class="field"><span>Set a new recommendation</span><div class="row"><input type="number" name="target" min="2" max="60" step="1" value="${target}" required aria-describedby="settings-target-help"><span>minutes</span></div></label>
     <p class="help" id="settings-target-help">Choose a whole number from 2 to 60. A manual change is saved in order with your reads and resets the Comfortable count. You can keep reading beyond 60 minutes.</p></form>
     <section class="panel"><h2>Your local data</h2><p>No sync, telemetry, or external transmission. Browser data can be cleared or evicted. Keep an export if your history matters to you.</p>
     <div class="actions"><button type="button" data-action="export">Export JSON</button><label class="file-label">Import JSON…<input class="file-input" type="file" id="import-file" accept="application/json,.json"></label></div>
