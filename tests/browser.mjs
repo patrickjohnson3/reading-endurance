@@ -1012,6 +1012,37 @@ try {
       assert.equal((await small.data()).active.activeMs, 45000, 'Paused time must remain excluded');
     } finally { await close(small); }
   });
+  await test('failed visibility and freeze checkpoints show the paused reading controls', async () => {
+    for (const event of ['visibilitychange', 'freeze']) {
+      const reader = await page(await context());
+      try {
+        await reader.wait('#setup-form'); await reader.click('#setup-form [type=submit]'); await reader.wait('#start-form');
+        await reader.click('#start-form [type=submit]'); await reader.wait('#timer'); await reader.advance(30000);
+        await tabTo(reader, '[data-action=pause]');
+        const before = await reader.data();
+        await reader.evaluate(`window.originalSet = Storage.prototype.setItem;
+          Storage.prototype.setItem = function(key, value) {
+            if (key === 'reading-endurance-v1') throw new Error('quota');
+            return originalSet.call(this, key, value);
+          };`);
+        await reader.evaluate(event === 'visibilitychange' ? 'testVisible(false)' : 'document.dispatchEvent(new Event("freeze"))');
+        await reader.wait('#storage-error');
+        assert.equal(await reader.has('[data-action=pause]'), false, event + ' must remove the stale Pause control');
+        assert.equal(await reader.evaluate('document.querySelector("[data-action=resume]").disabled'), true);
+        assert.equal(await reader.evaluate('document.activeElement.dataset.action'), 'finish');
+        await reader.advance(300000); await reader.evaluate('testVisible(true)');
+        assert.deepEqual(await reader.data(), before, 'A failed checkpoint must leave the durable state alone');
+        await reader.evaluate('Storage.prototype.setItem = originalSet'); await reader.click('[data-action=retry-storage]');
+        const retried = await reader.data();
+        assert.equal(retried.active.state, 'paused');
+        assert.equal(retried.active.activeMs, 30000);
+        assert.equal(retried.active.interruptions, 1);
+        await reader.click('[data-action=resume]'); await reader.wait('[data-action=pause]');
+        await reader.advance(1000); await reader.click('[data-action=finish]'); await reader.wait('#feedback-form');
+        assert.equal((await reader.data()).active.activeMs, 31000, 'Only time before the failure and after Resume may count');
+      } finally { await close(reader); }
+    }
+  });
   await test('timer warnings retain keyboard controls and announce uncertainty once', async () => {
     for (const [failure, action, width, height] of [
       [false, 'finish', 320, 300], [false, 'pause', 844, 390], [false, 'skip', 390, 844],

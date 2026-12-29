@@ -743,18 +743,23 @@ function tick({ resumed = false, allowCue = true } = {}) {
   if (!wasUncertain && db.active.uncertain) renderReadingInPlace();
 }
 setInterval(() => tick(), 250);
-document.addEventListener('visibilitychange', () => {
+
+function checkpointLifecycle() {
   tick({ resumed: true, allowCue: false });
-  if (locked && db.active && !needsRecovery && !storageFailed) persist();
+  if (locked && db.active && !needsRecovery && !storageFailed && !persist() && db.active.state === 'paused')
+    renderReadingInPlace();
+}
+
+document.addEventListener('visibilitychange', () => {
+  checkpointLifecycle();
   if (document.visibilityState !== 'visible') stopCue();
   // Do not resume audio on return: no delayed cue can be queued by autoplay handling.
   syncScreenWakeLock();
 });
-document.addEventListener('freeze', () => { tick({ resumed: true, allowCue: false }); if (locked && db.active && !storageFailed) persist(); stopCue(); releaseScreenWakeLock(); });
+document.addEventListener('freeze', () => { checkpointLifecycle(); stopCue(); releaseScreenWakeLock(); });
 document.addEventListener('resume', () => { tick({ resumed: true, allowCue: false }); syncScreenWakeLock(); });
 window.addEventListener('pagehide', () => {
-  tick({ resumed: true, allowCue: false });
-  if (locked && db.active && !storageFailed) persist();
+  checkpointLifecycle();
   if (dialog.open) dialog.close();
   stopCue(); releaseScreenWakeLock(); clock = null; locked = false; releaseLock?.(); releaseLock = null;
 });
