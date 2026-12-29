@@ -81,11 +81,16 @@ const injection = (unsupported, wakeMode) => `
     window.testClock = { advance: ms => { elapsed += ms; saveClock(); }, shift: ms => { clockShift += ms; saveClock(); } };
     window.cueCalls = [];
     window.audioCalls = { contexts: 0, tones: 0, resumes: 0, cancellations: 0 };
+    window.audioActivation = [];
     window.testAudioDelay = 0;
     window.pendingAudio = new Set();
     const NativeAudio = window.AudioContext;
     if (NativeAudio) window.AudioContext = class extends NativeAudio {
-      constructor(...args) { super(...args); audioCalls.contexts++; }
+      constructor(...args) {
+        super(...args);
+        audioCalls.contexts++;
+        audioActivation.push(navigator.userActivation.isActive);
+      }
       createOscillator() {
         audioCalls.tones++; const oscillator = super.createOscillator();
         const offset = testAudioDelay; const originalStart = oscillator.start; const originalStop = oscillator.stop;
@@ -97,7 +102,11 @@ const injection = (unsupported, wakeMode) => `
         oscillator.addEventListener('ended', () => pendingAudio.delete(oscillator));
         return oscillator;
       }
-      resume() { audioCalls.resumes++; return super.resume(); }
+      resume() {
+        audioCalls.resumes++;
+        audioActivation.push(navigator.userActivation.isActive);
+        return super.resume();
+      }
     };
     Object.defineProperty(navigator, 'vibrate', { value: ${unsupported ? 'undefined' : "pattern => { if (pattern !== 0) cueCalls.push(pattern); return true; }"} });
     let visible = true;
@@ -133,7 +142,7 @@ async function page(contextId, unsupported = false, url = origin, wakeMode = nul
   await send('Page.enable'); await send('Runtime.enable');
   await send('Page.addScriptToEvaluateOnNewDocument', { source: injection(unsupported, wakeMode) });
   const evaluate = async expression => {
-    const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
+    const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     if (exceptionDetails) throw new Error(exceptionDetails.text + ' ' + JSON.stringify(exceptionDetails.exception));
     return result.value;
   };
@@ -1962,7 +1971,30 @@ try {
       assert.equal(await reader.has('#cue-form'), true, 'Settings must remain open after canceled Start resolves');
     } finally { await close(reader); }
   });
-  await test('explicit sound selection uses gesture activation and never queues a late tone', async () => {
+  await test('the first Start click enables sound without a preview', async () => {
+    const reader = await page(await context(), true);
+    try {
+      await reader.set('#setup-cue', 'sound');
+      // Saving setup does not need activation. Leave the first real gesture for Start.
+      await reader.evaluate('document.querySelector("#setup-form").requestSubmit()');
+      await reader.wait('#start-form');
+      assert.equal(await reader.evaluate('navigator.userActivation.hasBeenActive'), false);
+      assert.equal(await reader.evaluate('audioCalls.contexts'), 0);
+      await reader.click('#start-form [type=submit]'); await reader.wait('#timer');
+      assert.equal((await reader.data()).active.cue, 'sound');
+      const prepared = await reader.evaluate('({...audioCalls, activation: audioActivation})');
+      assert.equal(prepared.contexts, 1);
+      assert.equal(prepared.tones, 0);
+      assert.ok(prepared.activation.every(Boolean), 'Audio must be prepared inside the Start gesture');
+      await reader.evaluate('testClock.advance(119000)');
+      await until(() => reader.evaluate('document.querySelector("#timer").textContent === "01:59"'), 'sample before confidence deadline');
+      await reader.evaluate('testClock.advance(1000)');
+      await until(() => reader.evaluate('audioCalls.tones === 1'), 'confidence tone from cold Start');
+      assert.equal(await reader.evaluate('audioCalls.resumes'), prepared.resumes, 'The deadline must not resume audio');
+      assert.equal((await reader.data()).active.confidence.attempted, true);
+    } finally { await close(reader); }
+  });
+  await test('sound preview, confidence and target tones stop without late playback', async () => {
     const sound = await page(await context(), true);
     await sound.wait('#setup-form'); await sound.set('#setup-cue', 'sound');
     await sound.click('[data-action=preview]');
