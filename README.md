@@ -858,6 +858,11 @@ version, and no minimum Chrome-version matrix is established. It starts Chrome
 with `--no-sandbox` and uses a private temporary profile.
 Do not adapt it to operate on a reader's normal profile or untrusted external pages.
 
+On Linux, use a short temporary path for the browser suite. If Chrome reports
+`Socket path too long`, rerun with `TMPDIR=/tmp node tests/validate.mjs test:ui`
+or use another short, writable temporary directory. The wrapper still creates
+and cleans up disposable state there.
+
 ### Typical changes
 
 For a product-rule change, start in `core.js`, reproduce the behavioral boundary

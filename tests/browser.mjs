@@ -239,7 +239,13 @@ try {
       if (found) { clearTimeout(timeout); resolveEndpoint(found[1]); }
     });
     chrome.once('error', error => { clearTimeout(timeout); reject(error); });
-    chrome.once('exit', code => { clearTimeout(timeout); reject(new Error(`Chrome exited ${code}: ${stderr}`)); });
+    chrome.once('exit', code => {
+      clearTimeout(timeout);
+      const hint = stderr.includes('Socket path too long')
+        ? 'Chrome needs a shorter temporary path. Try TMPDIR=/tmp node tests/validate.mjs test:ui.\n'
+        : '';
+      reject(new Error(`${hint}Chrome exited ${code}: ${stderr}`));
+    });
   });
   cdp = new CDP(endpoint);
   await cdp.ready();
