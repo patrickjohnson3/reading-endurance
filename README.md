@@ -814,9 +814,10 @@ tested startup failures.
 PWA coverage uses the service worker: it installs an initial shell, waits for a
 changed worker during an active read, reloads pending feedback offline, closes the
 old controlled page, and checks the activated cache's complete asset set. It then
-disables the HTTP cache and takes the server offline to prove the changed stylesheet
-comes from the new shell. A passing network-only page load is insufficient evidence
-for this boundary.
+disables the HTTP cache and takes the server offline. It loads the linked manifest
+and icons, navigates to the declared start URL, and checks that the changed
+stylesheet comes from the new shell. Home-screen installation still requires a
+device check.
 
 Tests are regression evidence, not a complete browser support matrix or a substitute
 for Android device and assistive-technology checks. The validation record below

@@ -1923,7 +1923,33 @@ try {
       await reader.send('Network.setCacheDisabled', { cacheDisabled: true });
       serverOffline = true;
       try {
-        await reader.send('Page.reload'); await reader.wait('#start-form');
+        const manifestUrl = await reader.evaluate('document.querySelector(\'link[rel="manifest"]\')?.href');
+        assert.ok(cachedUrls.includes(manifestUrl), 'The page must link to a manifest in the offline shell');
+        const manifest = await reader.evaluate(`fetch(${JSON.stringify(manifestUrl)}).then(response => {
+          if (!response.ok) throw Error('Could not load the linked manifest offline');
+          return response.json();
+        })`);
+        const startUrl = new URL(manifest.start_url, manifestUrl).href;
+        assert.ok(cachedUrls.includes(startUrl), 'The manifest start URL must be in the offline shell');
+        for (const size of [192, 512]) {
+          const icon = manifest.icons.find(icon => icon.sizes === `${size}x${size}`);
+          assert.ok(icon, `The manifest must declare a ${size}px icon`);
+          const iconUrl = new URL(icon.src, manifestUrl).href;
+          assert.ok(cachedUrls.includes(iconUrl), 'Manifest icon URLs must be in the offline shell');
+          const dimensions = await reader.evaluate(`(async () => {
+            const image = new Image();
+            image.src = ${JSON.stringify(iconUrl)};
+            await image.decode();
+            return [image.naturalWidth, image.naturalHeight];
+          })()`);
+          assert.deepEqual(dimensions, [size, size]);
+        }
+        const loads = cdp.loads.get(reader.sessionId);
+        const navigation = await reader.send('Page.navigate', { url: startUrl });
+        assert.equal(navigation.errorText, undefined);
+        await until(() => cdp.loads.get(reader.sessionId) > loads, 'offline manifest start URL loads');
+        await reader.wait('#start-form');
+        assert.equal(await reader.evaluate('location.href'), startUrl);
         assert.equal(await reader.evaluate('!!navigator.serviceWorker.controller'), true);
         assert.equal(await reader.evaluate('getComputedStyle(document.documentElement).getPropertyValue("--reading-test-shell").trim()'), 'upgraded',
           'The activated worker must deliver the changed stylesheet without network or HTTP-cache fallback');
