@@ -1381,7 +1381,6 @@ try {
   await test('pause arithmetic, large landscape controls and finishing while paused', async () => {
     await p.click('[data-view=read]'); await p.click('input[name=mode][value=free]');
     await p.click('#start-form [type=submit]'); await p.wait('#timer'); await p.advance(30000);
-    await p.evaluate('caches.open("unrelated-fixture").then(cache => cache.put("/foreign", new Response("keep")))');
     await p.click('[data-action=pause]'); await p.advance(120000);
     assert.equal((await p.data()).active.activeMs, 30000);
     assert.equal((await p.data()).active.interruptions, 1);
@@ -1837,53 +1836,62 @@ try {
     await p.click('[data-view=read]');
   });
   await test('offline reload retains feedback; updates wait and deliver a complete changed shell', async () => {
-    const initialCache = `reading-endurance:${origin}/:${cacheSuffix}`;
-    const updatedCache = `reading-endurance:${origin}/:${upgradedCacheSuffix}`;
-    await until(() => p.evaluate('navigator.serviceWorker.getRegistration().then(r => !!r?.active)'), 'service worker activation');
-    await p.send('Page.reload'); await p.wait('#start-form');
-    assert.ok((await p.evaluate('caches.keys()')).includes(initialCache), 'First load must install the current worker cache');
-    await p.click('#start-form [type=submit]'); await p.wait('#timer'); await p.advance(30000);
-    updateVersion = true;
-    await p.evaluate('navigator.serviceWorker.getRegistration().then(r => r.update())');
-    await until(() => p.evaluate('navigator.serviceWorker.getRegistration().then(r => !!r?.waiting)'), 'waiting update');
-    assert.equal(await p.has('#timer'), true);
-    assert.equal(await p.evaluate('getComputedStyle(document.documentElement).getPropertyValue("--reading-test-shell").trim()'), '',
-      'A waiting update must not replace the active shell stylesheet');
-    await p.click('[data-action=finish]'); await p.wait('#feedback-form');
-    const frozen = (await p.data()).active.activeMs;
-    await p.send('Network.enable'); await p.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
-    await p.send('Page.reload'); await p.wait('#feedback-form');
-    assert.equal((await p.data()).active.activeMs, frozen);
-    await p.click('#feedback-form [name=skip]'); await p.wait('#start-form');
-    await p.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
-    assert.equal(await p.evaluate('navigator.serviceWorker.getRegistration().then(r => !!r.waiting)'), true);
-    await close(p);
-    p = await page(contextId);
-    await p.wait('#start-form');
-    await until(() => p.evaluate('navigator.serviceWorker.getRegistration().then(r => !r.waiting && r.active?.state === "activated")'), 'update activates after close');
-    const cacheKeys = await p.evaluate('caches.keys()');
-    assert.ok(cacheKeys.includes(updatedCache));
-    assert.ok(!cacheKeys.includes(initialCache));
-    assert.ok(cacheKeys.includes('unrelated-fixture'), 'Unrelated caches are retained');
-    const cachedUrls = await p.evaluate(`caches.open(${JSON.stringify(updatedCache)}).then(cache => cache.keys()).then(requests => requests.map(request => request.url).sort())`);
-    // These are required by the runtime entrypoints, independently of the worker's shell list.
-    const requiredUrls = ['./', './index.html', './style.css', './app.js', './core.js',
-      './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png']
-      .map(path => new URL(path, origin + '/').href).sort();
-    assert.deepEqual(cachedUrls, requiredUrls, 'The activated update must cache the complete app shell');
-    const saved = await p.data();
-    await p.send('Network.enable');
-    await p.send('Network.setCacheDisabled', { cacheDisabled: true });
-    serverOffline = true;
+    const upgradeContext = await context();
+    let reader = await page(upgradeContext);
     try {
-      await p.send('Page.reload'); await p.wait('#start-form');
-      assert.equal(await p.evaluate('!!navigator.serviceWorker.controller'), true);
-      assert.equal(await p.evaluate('getComputedStyle(document.documentElement).getPropertyValue("--reading-test-shell").trim()'), 'upgraded',
-        'The activated worker must deliver the changed stylesheet without network or HTTP-cache fallback');
-      assert.deepEqual(await p.data(), saved, 'Offline startup after activation must retain local reading data');
+      await reader.wait('#setup-form'); await reader.click('#setup-form [type=submit]');
+      const initialCache = `reading-endurance:${origin}/:${cacheSuffix}`;
+      const updatedCache = `reading-endurance:${origin}/:${upgradedCacheSuffix}`;
+      await until(() => reader.evaluate('navigator.serviceWorker.getRegistration().then(r => !!r?.active)'), 'service worker activation');
+      await reader.send('Page.reload'); await reader.wait('#start-form');
+      assert.ok((await reader.evaluate('caches.keys()')).includes(initialCache), 'First load must install the current worker cache');
+      await reader.evaluate('caches.open("unrelated-fixture").then(cache => cache.put("/foreign", new Response("keep")))');
+      await reader.click('#start-form [type=submit]'); await reader.wait('#timer'); await reader.advance(30000);
+      updateVersion = true;
+      await reader.evaluate('navigator.serviceWorker.getRegistration().then(r => r.update())');
+      await until(() => reader.evaluate('navigator.serviceWorker.getRegistration().then(r => !!r?.waiting)'), 'waiting update');
+      assert.equal(await reader.has('#timer'), true);
+      assert.equal(await reader.evaluate('getComputedStyle(document.documentElement).getPropertyValue("--reading-test-shell").trim()'), '',
+        'A waiting update must not replace the active shell stylesheet');
+      await reader.click('[data-action=finish]'); await reader.wait('#feedback-form');
+      const frozen = (await reader.data()).active.activeMs;
+      await reader.send('Network.enable'); await reader.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+      await reader.send('Page.reload'); await reader.wait('#feedback-form');
+      assert.equal((await reader.data()).active.activeMs, frozen);
+      await reader.click('#feedback-form [name=skip]'); await reader.wait('#start-form');
+      await reader.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+      assert.equal(await reader.evaluate('navigator.serviceWorker.getRegistration().then(r => !!r.waiting)'), true);
+      await close(reader);
+      reader = await page(upgradeContext);
+      await reader.wait('#start-form');
+      await until(() => reader.evaluate('navigator.serviceWorker.getRegistration().then(r => !r.waiting && r.active?.state === "activated")'), 'update activates after close');
+      const cacheKeys = await reader.evaluate('caches.keys()');
+      assert.ok(cacheKeys.includes(updatedCache));
+      assert.ok(!cacheKeys.includes(initialCache));
+      assert.ok(cacheKeys.includes('unrelated-fixture'), 'Unrelated caches are retained');
+      const cachedUrls = await reader.evaluate(`caches.open(${JSON.stringify(updatedCache)}).then(cache => cache.keys()).then(requests => requests.map(request => request.url).sort())`);
+      // These are required by the runtime entrypoints, independently of the worker's shell list.
+      const requiredUrls = ['./', './index.html', './style.css', './app.js', './core.js',
+        './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png']
+        .map(path => new URL(path, origin + '/').href).sort();
+      assert.deepEqual(cachedUrls, requiredUrls, 'The activated update must cache the complete app shell');
+      const saved = await reader.data();
+      await reader.send('Network.enable');
+      await reader.send('Network.setCacheDisabled', { cacheDisabled: true });
+      serverOffline = true;
+      try {
+        await reader.send('Page.reload'); await reader.wait('#start-form');
+        assert.equal(await reader.evaluate('!!navigator.serviceWorker.controller'), true);
+        assert.equal(await reader.evaluate('getComputedStyle(document.documentElement).getPropertyValue("--reading-test-shell").trim()'), 'upgraded',
+          'The activated worker must deliver the changed stylesheet without network or HTTP-cache fallback');
+        assert.deepEqual(await reader.data(), saved, 'Offline startup after activation must retain local reading data');
+      } finally {
+        serverOffline = false;
+        await reader.send('Network.setCacheDisabled', { cacheDisabled: false });
+      }
     } finally {
-      serverOffline = false;
-      await p.send('Network.setCacheDisabled', { cacheDisabled: false });
+      updateVersion = false;
+      await close(reader);
     }
   });
   await test('unsupported vibration defaults to Off with no audio substitution', async () => {
