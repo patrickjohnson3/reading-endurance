@@ -39,17 +39,16 @@ Contributor reference:
 
 ## Reader guide
 
-This repository supplies source files. It does not document a hosted app address,
-an app-store download, or a packaged installer. You can run the files on a computer
-as described below. Phone use needs an HTTPS web host; the computer's local server
-alone does not provide phone access.
+Open the [live app](https://patrickjohnson3.github.io/reading-endurance/) on your
+phone or computer and follow [First read](#first-read). You can also run the source
+files locally on a computer or serve them on your own HTTPS host.
 
 Use a current browser with JavaScript and local storage enabled. The main layout
 target is an Android phone in portrait or landscape, with desktop use also
 supported. The app checks the browser features it needs and explains when they
 are unavailable. [Real-phone checks are still outstanding](#platform-findings-and-remaining-checks).
 
-### Open on a computer
+### Run locally on a computer
 
 1. Obtain the source from the
    [GitHub repository](https://github.com/patrickjohnson3/reading-endurance), using
@@ -73,14 +72,12 @@ the browser environment the app requires.
 
 ### Use on a phone, install, and go offline
 
-To use it on a phone, someone must serve the application files at an **HTTPS
-address reachable from that phone**. This repository includes no hosting or
-certificate setup. If you only have a phone, you will need that address first.
-The `localhost` address above belongs to the computer, and changing it to a plain
-HTTP local-network address does not meet the app's browser requirements. For the
-person hosting it, see [Network, offline shell, and installation](#network-offline-shell-and-installation).
+Open the [live app](https://patrickjohnson3.github.io/reading-endurance/) in your
+phone's browser and follow [First read](#first-read). If you host your own copy,
+use an **HTTPS address reachable from the phone**. The local server above is only
+for the computer running it. For hosting details, see
+[Network, offline shell, and installation](#network-offline-shell-and-installation).
 
-Open the HTTPS address in your phone's browser and follow [First read](#first-read).
 Use the browser's **Install app** or **Add to Home screen** option if offered;
 installation is optional. The first visit needs a connection. With no read open,
 **Settings → Offline and installation** shows whether the app is ready to reopen
@@ -200,7 +197,7 @@ device and its settings. Preview uses the same pulse as the confidence cue.
 ## Run and validate
 
 This section and the architecture sections below are the contributor reference.
-Readers can use the Python command in [Open on a computer](#open-on-a-computer)
+Readers can use the Python command in [Run locally on a computer](#run-locally-on-a-computer)
 without installing Node or running tests.
 
 From this directory, with Python 3 and Node 22.8+ (validated with Node 24):
