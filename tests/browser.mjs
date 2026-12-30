@@ -1172,21 +1172,29 @@ try {
     assert.equal(await p.evaluate('document.querySelector("#start-form").checkValidity()'), true);
   });
   await test('two-minute start continues, cues once, freezes at Finish and saves neutrally', async () => {
-    await p.click('#start-form [type=submit]'); await p.wait('#timer');
-    assert.equal(await p.evaluate('document.querySelector("#navigation").hidden'), true);
-    await p.advance(119000); await p.advance(1000);
-    assert.equal(await p.evaluate('cueCalls.length'), 2); // one preview + one live request
-    assert.equal((await p.data()).active.state, 'running');
-    await p.advance(5000);
-    assert.equal(await p.evaluate('cueCalls.length'), 2);
-    await p.click('[data-action=finish]'); await p.wait('#feedback-form');
-    const frozen = (await p.data()).active.activeMs;
-    await p.advance(120000);
-    assert.equal((await p.data()).active.activeMs, frozen);
-    await p.click('#feedback-form [name=skip]'); await p.wait('#start-form');
-    assert.equal((await p.data()).sessions.length, 1);
-    assert.equal((await p.data()).sessions[0].outcome, null);
-    assert.equal((await p.data()).sessions[0].activeMs, 125000);
+    const reader = await page(await context());
+    try {
+      await reader.wait('#setup-form'); await reader.set('#setup-cue', 'vibration');
+      await reader.click('#setup-form [type=submit]'); await reader.wait('#start-form');
+      await reader.click('#start-form [type=submit]'); await reader.wait('#timer');
+      assert.equal(await reader.evaluate('document.querySelector("#navigation").hidden'), true);
+      await reader.advance(119000);
+      assert.equal(await reader.evaluate('cueCalls.length'), 0, 'No cue before two active minutes');
+      await reader.advance(1000);
+      assert.equal(await reader.evaluate('cueCalls.length'), 1, 'The read requests one confidence cue');
+      assert.equal((await reader.data()).active.state, 'running');
+      await reader.advance(5000);
+      assert.equal(await reader.evaluate('cueCalls.length'), 1, 'Continuing must not repeat the cue');
+      await reader.click('[data-action=finish]'); await reader.wait('#feedback-form');
+      const frozen = (await reader.data()).active.activeMs;
+      await reader.advance(120000);
+      assert.equal((await reader.data()).active.activeMs, frozen);
+      await reader.click('#feedback-form [name=skip]'); await reader.wait('#start-form');
+      const { sessions } = await reader.data();
+      assert.equal(sessions.length, 1);
+      assert.equal(sessions[0].outcome, null);
+      assert.equal(sessions[0].activeMs, 125000);
+    } finally { await close(reader); }
   });
   await test('independent Train journey reaches targets, advances recommendations and replays edits/deletion', async () => {
     const reader = await page(await context());
