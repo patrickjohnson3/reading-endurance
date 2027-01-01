@@ -4,6 +4,7 @@ import { VERSION, CUES, OUTCOMES, STORAGE_KEY, LocalStore, emptyData, validateDa
 const $ = selector => document.querySelector(selector);
 const main = $('#main');
 const dialog = $('#dialog');
+const storageError = $('#storage-error');
 const supportedBrowser = !!navigator.locks && typeof globalThis.crypto?.randomUUID === 'function';
 const owner = supportedBrowser ? crypto.randomUUID() : null;
 // The lock and data share origin-wide scope, including installations at different paths.
@@ -297,6 +298,8 @@ function renderSettings() {
 }
 
 function render(focus = true) {
+  // Keep the page alert when the feedback form is replaced.
+  if (main.contains(storageError)) main.before(storageError);
   if (view !== 'progress') historyLimit = HISTORY_BATCH_SIZE;
   // Reuse formatters within a view, but pick up default locale/time-zone changes on render.
   numberFormatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
@@ -313,7 +316,9 @@ function render(focus = true) {
   else if (needsRecovery) main.innerHTML = renderRecovery();
   else if (db.active?.state === 'awaiting-feedback') {
     main.innerHTML = renderFeedback();
-    if (db.active.uncertain) syncConfirmedDuration($('#feedback-form'));
+    const form = $('#feedback-form');
+    form.append(storageError);
+    if (db.active.uncertain) syncConfirmedDuration(form);
   }
   else if (reading) main.innerHTML = renderActive();
   else if (!db.settings.setup) main.innerHTML = renderSetup();
@@ -520,7 +525,16 @@ function saveFeedback(form, skip, editedOrder) {
       }
       next = completeSession(data, outcome, estimate);
     }
-    if (!next || !persist(next)) return;
+    if (!next) return;
+    if (!persist(next)) {
+      if (form.id === 'feedback-form') {
+        form.dataset.retrySave = skip ? 'skip' : 'save';
+        const retry = form.querySelector('[data-action="retry-storage"]');
+        retry.focus({ preventScroll: true });
+        retry.scrollIntoView({ block: 'center', behavior: 'instant' });
+      }
+      return;
+    }
     clock = null;
     if (editedOrder !== undefined) dialog.close(); else view = 'read';
     render();
@@ -671,6 +685,7 @@ document.addEventListener('click', async event => {
   if (action === 'close-dialog') { dialog.close(); return; }
   if (action === 'retry-lock') { acquire(); return; }
   if (action === 'retry-storage') {
+    const feedbackForm = button.closest('#feedback-form');
     if (corrupt) load();
     else if (view === 'settings' && !db.active && !dialog.open) {
       if (saveSettings(true)) {
@@ -681,8 +696,9 @@ document.addEventListener('click', async event => {
       // Preserve unsaved form values. A failed form transaction must be submitted again.
       if (!needsRecovery && db.active && ['running', 'paused'].includes(db.active.state)) render();
       if (dialog.open && dialog.contains(button)) dialog.querySelector('[data-action="close-dialog"]').focus();
+      if (feedbackForm) feedbackForm.querySelector(feedbackForm.dataset.retrySave === 'skip' ? '[name="skip"]' : '.primary').focus();
       announce('Local storage is working. Retry saving any unsaved changes.');
-    }
+    } else if (feedbackForm) feedbackForm.querySelector('[data-action="retry-storage"]').focus();
     return;
   }
   if (action === 'export') { exportData(); return; }

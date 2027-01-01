@@ -162,8 +162,10 @@ it. **Clear all local data…** also removes all of those items after confirmati
   fields untouched keeps the original duration. Save your feedback before
   closing because unsubmitted answers are not restored on reload.
 - If saving fails, keep the page open, check that your browser allows local storage,
-  and choose **Retry storage**. In Settings, this saves the valid changes still
-  shown in the controls; for other forms, submit the unsaved form again. An export
+  and choose **Retry storage**. After a failed feedback save, look beside the
+  save buttons. When storage recovers, focus returns to the save button so you
+  can submit your preserved answers. In Settings, Retry saves the valid changes
+  still shown in the controls. Other forms need to be submitted again. An export
   does not include unsaved settings or form answers. Do not clear browser data to
   fix a save error unless you intend to remove your local history.
 - If the app says **Open in another tab**, close the other Reading Endurance tab

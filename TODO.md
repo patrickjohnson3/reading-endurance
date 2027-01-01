@@ -2,15 +2,6 @@
 
 Items are ordered by priority.
 
-## Preserve Keyboard Focus When Retrying a Failed Save
-
-- Put the storage error and **Retry storage** near the feedback form's save
-  controls. On a short phone viewport a failed tap on **Save read** can appear
-  to do nothing because the error is entirely above the visible area.
-- Keep focus on **Retry storage** if it fails again. When storage recovers,
-  return focus to **Save read** so the reader can submit the preserved answers.
-  Check both outcomes with the keyboard in a short viewport.
-
 ## Check the Shell Before Reporting Offline Readiness
 
 - Check the active worker's required cached assets before Settings reports

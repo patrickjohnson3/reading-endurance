@@ -1694,6 +1694,65 @@ try {
         [{ id: checkpoint.active.id, activeMs: 31000, finishedAt: finishAt }]);
     } finally { await close(reader); }
   });
+  await test('failed feedback save keeps Retry and the original save action visible and focused', async () => {
+    const reader = await page(await context());
+    try {
+      await reader.set('#setup-cue', 'off'); await reader.click('#setup-form [type=submit]');
+      await reader.click('#start-form [type=submit]'); await reader.wait('#timer'); await reader.advance(120000);
+      await reader.click('[data-action=finish]'); await reader.wait('#feedback-form');
+      const pending = await reader.data();
+      await reader.send('Page.bringToFront');
+      await reader.evaluate(`window.originalSet = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) {
+        if (key === 'reading-endurance-v1') throw new Error('quota');
+        return originalSet.call(this, key, value);
+      };`);
+      await reader.click('#feedback-form [value=lost]'); await reader.set('#feedback-form [name=estimate]', '1.5');
+      const retry = '#feedback-form [data-action=retry-storage]';
+      const visibleFocus = selector => reader.evaluate(`(() => {
+        const control = document.activeElement;
+        const r = control.getBoundingClientRect();
+        return control.matches(${JSON.stringify(selector)} + ':focus-visible') && getComputedStyle(control).outlineStyle !== 'none' &&
+          r.top >= 0 && r.bottom <= visualViewport.height && r.left >= 0 && r.right <= visualViewport.width && r.height >= 44;
+      })()`);
+      const retained = () => reader.evaluate(`(() => {
+        const form = document.querySelector('#feedback-form');
+        return [form.querySelector('[name=outcome]:checked').value, form.elements.estimate.value];
+      })()`);
+      for (const [width, height, save] of [[390, 480, '#feedback-form .primary'], [844, 320, '#feedback-form [name=skip]'],
+        [1280, 900, '#feedback-form .primary']]) {
+        await reader.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 1000 });
+        await tabTo(reader, save); await reader.press('Enter');
+        assert.equal(await reader.evaluate(`(() => {
+          const error = document.querySelector('#storage-error');
+          const r = error.querySelector('p').getBoundingClientRect();
+          return error.closest('#feedback-form') !== null && r.top >= 0 && r.bottom <= visualViewport.height;
+        })()`), true, `The failed save message must be visible near Save at ${width}×${height}`);
+        assert.equal(await visibleFocus(retry), true, 'A failed save must expose and focus Retry storage');
+        if (width === 390) {
+          const { nodes } = await reader.send('Accessibility.getFullAXTree');
+          assert.ok(nodes.some(node => !node.ignored && node.role?.value === 'alert'));
+          assert.ok(nodes.some(node => !node.ignored && node.role?.value === 'button' && node.name?.value === 'Retry storage'));
+        }
+        await reader.press('Enter');
+        assert.equal(await visibleFocus(retry), true, 'A failed retry must retain visible keyboard focus on Retry storage');
+        assert.deepEqual(await reader.data(), pending, 'Neither failed write may change the pending record');
+        assert.deepEqual(await retained(), ['lost', '1.5']);
+        await reader.evaluate('window.failedSet = Storage.prototype.setItem; Storage.prototype.setItem = originalSet');
+        await reader.press('Enter');
+        assert.equal(await visibleFocus(save), true, 'A successful retry must return visible focus to the original save action');
+        assert.equal(await reader.evaluate('document.querySelector("#storage-error").hidden'), true);
+        assert.deepEqual(await reader.data(), pending, 'Retry must leave the read pending until the user submits it again');
+        assert.deepEqual(await retained(), ['lost', '1.5']);
+        await reader.evaluate('Storage.prototype.setItem = failedSet');
+      }
+      await reader.evaluate('Storage.prototype.setItem = originalSet');
+      await reader.press('Enter'); await reader.wait('#start-form');
+      const saved = await reader.data();
+      assert.equal(saved.active, null);
+      assert.deepEqual(saved.sessions.map(({ id, outcome, engagedMinutes }) => ({ id, outcome, engagedMinutes })),
+        [{ id: pending.active.id, outcome: 'lost', engagedMinutes: 1.5 }]);
+    } finally { await close(reader); }
+  });
   await test('modal storage failures expose recovery and retain unsaved feedback', async () => {
     const editorContext = await context();
     const editor = await page(editorContext);
