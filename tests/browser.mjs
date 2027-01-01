@@ -578,6 +578,69 @@ try {
       assert.equal(await reader.evaluate('audioCalls.contexts'), 0, 'Vibration must not substitute sound');
     } finally { await close(reader); }
   });
+  await test('combined reading cue requests both channels in preview and at both deadlines', async () => {
+    const reader = await page(await context());
+    try {
+      await reader.wait('#setup-form');
+      assert.equal(await reader.evaluate('document.querySelector("#setup-cue option[value=both]:enabled").text'), 'Sound and vibration');
+      await reader.set('#setup-cue', 'both');
+      await reader.evaluate('document.querySelector("#setup-form").requestSubmit()');
+      await reader.wait('#start-form');
+      assert.equal((await reader.data()).settings.cue, 'both');
+      await reader.evaluate('document.querySelector(\'input[name=mode][value=train]\').click()');
+      await reader.set('#session-target', '3');
+      await reader.evaluate('document.querySelector("#target-cue").click()');
+      assert.equal(await reader.evaluate('navigator.userActivation.hasBeenActive'), false);
+      await reader.click('#start-form [type=submit]'); await reader.wait('#timer');
+      assert.equal((await reader.data()).active.cue, 'both');
+      assert.deepEqual(await reader.evaluate('[cueCalls, audioCalls.tones]'), [[], 0], 'Selecting or starting must not emit a cue');
+      await reader.advance(119000); await reader.advance(1000);
+      assert.deepEqual(await reader.evaluate('[cueCalls, audioCalls.tones]'), [[200], 1]);
+      await reader.click('[data-action=pause]'); await reader.click('[data-action=resume]'); await reader.wait('[data-action=pause]');
+      await reader.advance(59000); await reader.advance(1000);
+      assert.deepEqual(await reader.evaluate('[cueCalls, audioCalls.tones]'), [[200, [200, 100, 200]], 3]);
+      await reader.advance(1000);
+      assert.deepEqual(await reader.evaluate('[cueCalls, audioCalls.tones]'), [[200, [200, 100, 200]], 3], 'Neither cue repeats');
+      assert.equal(await reader.evaluate('audioActivation.every(Boolean)'), true, 'Sound prepares in a user gesture');
+      const { active } = await reader.data();
+      assert.equal(active.confidence.attempted, true); assert.equal(active.targetSignal.attempted, true);
+      await reader.click('[data-action=finish]'); await reader.click('#feedback-form [name=skip]');
+      await reader.click('[data-view=settings]');
+      await reader.set('#settings-cue', 'off'); await reader.set('#settings-cue', 'both');
+      assert.equal((await reader.data()).settings.cue, 'both', 'Settings must auto-save the combined cue');
+      await reader.send('Page.reload'); await reader.wait('#start-form'); await reader.click('[data-view=settings]');
+      assert.equal(await reader.evaluate('document.querySelector("#settings-cue").selectedOptions[0].text'), 'Sound and vibration');
+      assert.equal((await reader.data()).sessions[0].cue, 'both');
+      await tabTo(reader, '#settings-cue');
+      assert.ok(await reader.evaluate('document.activeElement.matches(":focus-visible")'));
+      for (const [width, height] of [[320, 640], [844, 390], [1280, 900]]) {
+        await reader.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 1000 });
+        assert.ok(await reader.evaluate('document.documentElement.scrollWidth <= innerWidth && document.activeElement.getBoundingClientRect().height >= 48'));
+      }
+      await reader.click('#cue-form [data-action=preview]');
+      await until(() => reader.evaluate('audioCalls.tones === 1'), 'combined preview tone');
+      assert.deepEqual(await reader.evaluate('cueCalls'), [200]);
+      assert.equal((await reader.data()).active, null, 'Preview never starts a read');
+    } finally { await close(reader); }
+  });
+  await test('combined cues still use vibration when sound cannot start', async () => {
+    const reader = await page(await context());
+    try {
+      await reader.set('#setup-cue', 'both');
+      await reader.evaluate(`Object.defineProperty(AudioContext.prototype, 'state', { get: () => 'suspended' });
+        AudioContext.prototype.resume = () => Promise.reject(new Error('Sound unavailable'));`);
+      await reader.click('[data-action=preview]');
+      await until(() => reader.evaluate('cueCalls.length === 1'), 'vibration preview when audio fails');
+      assert.match(await reader.text(), /Sound could not be enabled/);
+      await reader.click('#setup-form [type=submit]'); await reader.wait('#start-form');
+      await reader.click('#start-form [type=submit]'); await reader.wait('#timer');
+      const started = await reader.data();
+      assert.equal(started.settings.cue, 'both');
+      assert.equal(started.active.cue, 'vibration');
+      await reader.advance(119000); await reader.advance(1000);
+      assert.deepEqual(await reader.evaluate('[cueCalls, audioCalls.tones]'), [[200, 200], 0]);
+    } finally { await close(reader); }
+  });
   await test('Progress preserves localized history without per-record formatter setup', async () => {
     const fixture = JSON.parse(await readFile(join(root, 'tests/fixtures/reading-endurance-v1.json'), 'utf8'));
     const data = { ...fixture, active: null, targetChanges: [], nextOrder: 101,
@@ -1622,7 +1685,7 @@ try {
         behavior: 'allow', downloadPath: downloadDirectory, browserContextId: editorContext, eventsEnabled: true
       });
       await editor.click('#dialog [data-action=export]');
-      const downloaded = join(downloadDirectory, 'reading-endurance-v1.json');
+      const downloaded = join(downloadDirectory, 'reading-endurance-v2.json');
       await until(async () => { try { await readFile(downloaded); return true; } catch { return false; } }, 'failed-edit export download');
       assert.deepEqual(JSON.parse(await readFile(downloaded, 'utf8')), saved, 'Export must contain the existing model, not the unsaved edit');
       assert.equal(await editor.evaluate('document.querySelector("#edit-form [name=outcome]:checked").value'), 'lost');
@@ -1905,7 +1968,7 @@ try {
     await importFile('{bad'); await until(() => p.evaluate('document.querySelector("#notice").textContent.includes("JSON")'), 'invalid import message');
     assert.deepEqual(await p.data(), original);
     const wall = await p.evaluate('Date.now()');
-    const imported = { ...structuredClone(original), nextOrder: 3,
+    const imported = { ...structuredClone(original), version: 1, nextOrder: 3,
       settings: { setup: true, initialTarget: 30, cue: 'off' },
       sessions: [{ ...original.sessions[0], id: 'imported-read', kind: 'session', order: 1,
         mode: 'free', startedAt: wall - 600000, finishedAt: wall - 420000, activeMs: 180000,
@@ -1920,7 +1983,7 @@ try {
         cue: 'off', confidenceEnabled: false, targetCue: false,
         confidence: { passed: false, attempted: false, suppressed: false },
         targetSignal: { passed: false, attempted: false, suppressed: false } } };
-    const expectedImported = { ...imported, settings: { ...imported.settings, keepScreenAwake: false } };
+    const expectedImported = { ...imported, version: 2, settings: { ...imported.settings, keepScreenAwake: false } };
     await importFile(JSON.stringify(imported)); await p.wait('#confirm-form');
     await p.click('[data-action=close-dialog]'); assert.deepEqual(await p.data(), original);
     await importFile(JSON.stringify(imported)); await p.wait('#confirm-form');
@@ -1936,7 +1999,7 @@ try {
     const downloadDirectory = join(profile, 'downloads'); await mkdir(downloadDirectory);
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloadDirectory, browserContextId: contextId, eventsEnabled: true });
     await p.click('[data-action=export]');
-    const download = join(downloadDirectory, 'reading-endurance-v1.json');
+    const download = join(downloadDirectory, 'reading-endurance-v2.json');
     try {
       await until(async () => { try { await readFile(download); return true; } catch { return false; } }, 'JSON export download');
     } catch (error) {
@@ -2035,12 +2098,19 @@ try {
     const unsupported = await page(await context(), true);
     await unsupported.wait('#setup-form');
     assert.equal(await unsupported.evaluate('document.querySelector("#setup-cue").value'), 'off');
+    assert.equal(await unsupported.evaluate('document.querySelector("#setup-cue option[value=both]").disabled'), true);
     assert.match(await unsupported.text(), /Vibration is unavailable/);
     await unsupported.click('#setup-form [type=submit]'); await unsupported.wait('#start-form');
     await unsupported.click('#start-form [type=submit]'); await unsupported.wait('#timer');
     await unsupported.advance(119000); await unsupported.advance(1000);
     assert.equal((await unsupported.data()).active.confidence.passed, true);
     assert.equal((await unsupported.data()).active.confidence.attempted, false);
+    assert.equal(await unsupported.evaluate('audioCalls.contexts'), 0);
+    await unsupported.click('[data-action=finish]'); await unsupported.click('#feedback-form [name=skip]');
+    await unsupported.evaluate(`const data = JSON.parse(localStorage.getItem('reading-endurance-v1'));
+      data.settings.cue = 'both'; localStorage.setItem('reading-endurance-v1', JSON.stringify(data));`);
+    await unsupported.send('Page.reload'); await unsupported.wait('#start-form');
+    assert.equal((await unsupported.data()).settings.cue, 'off', 'An unavailable combined setting must not activate sound');
     assert.equal(await unsupported.evaluate('audioCalls.contexts'), 0);
     await close(unsupported);
   });

@@ -1,4 +1,4 @@
-import { CUES, OUTCOMES, STORAGE_KEY, LocalStore, emptyData, validateData, newSession,
+import { VERSION, CUES, OUTCOMES, STORAGE_KEY, LocalStore, emptyData, validateData, newSession,
   ReadingClock, recoveryDuration, recoverSession, completeSession, recommend, statistics, ordered } from './core.js';
 
 const $ = selector => document.querySelector(selector);
@@ -11,6 +11,8 @@ const lockName = STORAGE_KEY;
 const vibrationAvailable = typeof navigator.vibrate === 'function';
 const screenWakeAvailable = typeof navigator.wakeLock?.request === 'function';
 const Audio = window.AudioContext || window.webkitAudioContext;
+const usesSound = cue => cue === 'sound' || cue === 'both';
+const usesVibration = cue => cue === 'vibration' || cue === 'both';
 const modeNames = { start: 'Two-minute start', train: 'Train', free: 'Just read' };
 const outcomeNames = { comfortable: 'Comfortable', challenging: 'Challenging but engaged', lost: 'Lost the thread', external: 'Stopped for another reason' };
 const HISTORY_BATCH_SIZE = 30;
@@ -143,9 +145,11 @@ function cueSelect(id, value) {
     <option value="off" ${value === 'off' ? 'selected' : ''}>Off</option>
     <option value="vibration" ${!vibrationAvailable ? 'disabled' : ''} ${value === 'vibration' ? 'selected' : ''}>Subtle vibration</option>
     <option value="sound" ${!Audio ? 'disabled' : ''} ${value === 'sound' ? 'selected' : ''}>Brief sound</option>
+    <option value="both" ${!Audio || !vibrationAvailable ? 'disabled' : ''} ${value === 'both' ? 'selected' : ''}>Sound and vibration</option>
   </select></label><p class="help">${vibrationAvailable ? 'Vibration is requested only where the browser supports it. Hardware and device settings may suppress it.' : 'Vibration is unavailable in this browser. The cue defaults to Off; sound is never substituted.'}</p>
+  ${Audio ? '' : '<p class="help">Sound is unavailable in this browser.</p>'}
   <button type="button" data-action="preview" data-select="${id}">Preview confidence cue</button>
-  <p class="help">One short pulse or tone means “You've got this.” Preview does not start a read. Sound plays only if you explicitly select it.</p>`;
+  <p class="help">One short pulse, tone, or both means “You've got this.” Preview does not start a read. Sound plays only if you explicitly select it.</p>`;
 }
 
 function renderSetup() {
@@ -175,11 +179,11 @@ function renderRead() {
     <section id="train-controls" class="panel" ${mode !== 'train' ? 'hidden' : ''}>
     <label class="field"><span>Your target for this read</span><div class="row"><input name="target" id="session-target" type="number" min="2" max="60" step="1" value="${target}" ${mode !== 'train' ? 'disabled' : ''} required><span>minutes</span></div></label>
     <p class="help">Recommendation: ${target} minutes. An override is kept separately. Reaching your target never ends the read.</p>
-    <label class="check"><input id="target-cue" name="targetCue" type="checkbox" ${db.settings.cue === 'off' ? 'disabled' : ''}><span>Optional target cue — two short pulses or tones</span></label>
+    <label class="check"><input id="target-cue" name="targetCue" type="checkbox" ${db.settings.cue === 'off' ? 'disabled' : ''}><span>Optional target cue — two short pulses, tones, or both</span></label>
     <p class="help" id="collision-note" hidden>At a two-minute target, only the confidence cue is used. Turn it off if you prefer the target cue.</p></section>
     <div class="panel"><p id="commitment">${mode === 'start' ? 'Two minutes counts. There is no longer target.' : mode === 'train' ? 'Read toward your chosen target; finish when you choose.' : 'Read for as long as you choose.'}</p>
     ${db.settings.cue !== 'off' ? `<label class="check"><input type="checkbox" name="confidence" id="confidence" checked><span>Confidence cue at two active minutes — “You've got this.”</span></label>
-      <p class="help">Keep this page visible and the screen unlocked for cues. Browser or device settings may suppress them. Timing continues without a cue. Keeping the screen awake is optional in Settings.</p>` : '<p class="help">Cues are off. You can choose a subtle vibration or brief sound in Settings.</p>'}</div>
+      <p class="help">Keep this page visible and the screen unlocked for cues. Browser or device settings may suppress them. Timing continues without a cue. Keeping the screen awake is optional in Settings.</p>` : '<p class="help">Cues are off. Choose sound, vibration, or both in Settings.</p>'}</div>
     <button type="submit" class="primary wide">Start reading</button></form>`;
 }
 
@@ -379,9 +383,12 @@ async function prepareAudio() {
 
 function deliverCue(type, selected) {
   if (document.visibilityState !== 'visible') return false;
+  let vibrated = false;
+  if (usesVibration(selected) && vibrationAvailable) {
+    try { vibrated = navigator.vibrate(type === 'target' ? [200, 100, 200] : 200); } catch { /* sound can still play */ }
+  }
+  if (!usesSound(selected) || audio?.state !== 'running') return vibrated;
   try {
-    if (selected === 'vibration') return vibrationAvailable && navigator.vibrate(type === 'target' ? [200, 100, 200] : 200);
-    if (selected !== 'sound' || audio?.state !== 'running') return false;
     const tone = offset => {
       const oscillator = audio.createOscillator();
       const gain = audio.createGain();
@@ -399,7 +406,7 @@ function deliverCue(type, selected) {
     tone(0);
     if (type === 'target') tone(.23);
     return true;
-  } catch { return false; }
+  } catch { return vibrated; }
 }
 
 function stopCue() {
@@ -440,7 +447,7 @@ function exportData() {
     const url = URL.createObjectURL(new Blob([content ?? ''], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `reading-endurance-${corrupt ? 'original-data' : 'v1'}.json`;
+    link.download = `reading-endurance-${corrupt ? 'original-data' : `v${VERSION}`}.json`;
     link.hidden = true;
     document.body.append(link);
     link.click();
@@ -462,17 +469,20 @@ async function startRead(form) {
   const selectedMode = new FormData(form).get('mode');
   const chosen = Number(form.elements.target.value);
   if (selectedMode === 'train' && (!Number.isInteger(chosen) || chosen < 2 || chosen > 60)) return;
+  const selectedCue = db.settings.cue;
   // Call resume synchronously within the Start user gesture, before any asynchronous work.
-  const audioReady = db.settings.cue === 'sound' ? prepareAudio() : Promise.resolve(true);
+  const audioReady = usesSound(selectedCue) ? prepareAudio() : Promise.resolve(true);
   const submit = form.querySelector('[type=submit]');
   if (submit.disabled) return;
   submit.disabled = true;
   const ready = await audioReady;
   if (!locked || db.active || !form.isConnected) return;
-  if (!ready) announce('Sound is unavailable for this read. Timing will work without a cue.');
+  const cue = ready ? selectedCue : selectedCue === 'both' ? 'vibration' : 'off';
+  if (!ready) announce(cue === 'vibration' ? 'Sound is unavailable for this read. Vibration can still work.'
+    : 'Sound is unavailable for this read. Timing will work without a cue.');
   const next = structuredClone(db);
   next.active = newSession({ id: crypto.randomUUID(), owner, mode: selectedMode,
-    target: chosen, prescribed: rec(), cue: ready ? db.settings.cue : 'off',
+    target: chosen, prescribed: rec(), cue,
     confidenceEnabled: !!form.elements.confidence?.checked,
     targetCue: !!form.elements.targetCue?.checked, wall: Date.now() });
   if (!persist(next)) { submit.disabled = false; return; }
@@ -688,10 +698,12 @@ document.addEventListener('click', async event => {
   }
   if (action === 'preview') {
     const selected = $(`#${button.dataset.select}`).value;
-    if (selected === 'off') { announce('Cue is Off. Select vibration or sound to preview.'); return; }
-    if (selected === 'sound' && !await prepareAudio()) { announce('Sound could not be enabled. Check your browser and device settings.'); return; }
+    if (selected === 'off') { announce('Cue is Off. Choose a reading cue to preview.'); return; }
+    const ready = !usesSound(selected) || await prepareAudio();
     if (db.active || !button.isConnected || $(`#${button.dataset.select}`).value !== selected) return;
-    const requested = deliverCue('confidence', selected);
+    if (!ready && selected === 'sound') { announce('Sound could not be enabled. Check your browser and device settings.'); return; }
+    const requested = deliverCue('confidence', ready ? selected : 'vibration');
+    if (!ready && requested) { announce('Vibration preview requested. Sound could not be enabled.'); return; }
     announce(requested ? 'Preview requested. Your browser and device may suppress it.' : 'Preview could not be requested. The app still works with cues off.');
   } else if (action === 'pause' && clock) {
     clock.pause(performance.now(), Date.now()); stopCue();
@@ -699,7 +711,7 @@ document.addEventListener('click', async event => {
     else render();
   } else if (action === 'resume' && clock && !storageFailed) {
     const pendingClock = clock;
-    if (db.active.cue === 'sound') await prepareAudio();
+    if (usesSound(db.active.cue)) await prepareAudio();
     if (!locked || clock !== pendingClock || db.active?.state !== 'paused') return;
     clock.resume(performance.now(), Date.now());
     if (persist()) { renderReadingInPlace('pause'); syncScreenWakeLock(); }
@@ -795,7 +807,7 @@ window.addEventListener('pagehide', () => {
 window.addEventListener('pageshow', event => { if (event.persisted) acquire(); });
 
 function normalizeCue() {
-  if (db.settings.cue === 'vibration' && !vibrationAvailable || db.settings.cue === 'sound' && !Audio) {
+  if ((usesVibration(db.settings.cue) && !vibrationAvailable) || (usesSound(db.settings.cue) && !Audio)) {
     const next = structuredClone(db); next.settings.cue = 'off';
     if (persist(next)) announce('The selected cue is unavailable in this browser and has been set to Off.');
   }

@@ -1,8 +1,9 @@
 // Pure product rules, state transitions and validation. All durations are milliseconds.
-export const VERSION = 1;
+export const VERSION = 2;
 export const MODES = ['start', 'train', 'free'];
 export const OUTCOMES = ['comfortable', 'challenging', 'lost', 'external'];
-export const CUES = ['off', 'vibration', 'sound'];
+const V1_CUES = ['off', 'vibration', 'sound'];
+export const CUES = [...V1_CUES, 'both'];
 export const STORAGE_KEY = 'reading-endurance-v1';
 export const boundTarget = value => Math.max(2, Math.min(60, Math.floor(value)));
 export const ordered = events => [...events].sort((a, b) =>
@@ -210,10 +211,10 @@ const target = n => integer(n) && n >= 2 && n <= 60;
 const timestamp = n => finite(n) && n >= 0 && n <= 8640000000000000;
 const textId = s => typeof s === 'string' && s.length > 0 && s.length <= 120;
 const signal = s => s && ['passed', 'attempted', 'suppressed'].every(k => typeof s[k] === 'boolean') && (!s.attempted || s.passed);
-function checkSession(s, completed) {
+function checkSession(s, completed, cues) {
   if (!s || !textId(s.id) || !MODES.includes(s.mode) || !timestamp(s.startedAt) ||
     !finite(s.activeMs) || s.activeMs < 0 || s.activeMs > Number.MAX_SAFE_INTEGER ||
-    !integer(s.interruptions) || typeof s.uncertain !== 'boolean' || !CUES.includes(s.cue) ||
+    !integer(s.interruptions) || typeof s.uncertain !== 'boolean' || !cues.includes(s.cue) ||
     typeof s.targetCue !== 'boolean' || typeof s.confidenceEnabled !== 'boolean' || !signal(s.confidence) || !signal(s.targetSignal) ||
     (s.mode === 'train' ? !target(s.targetMinutes) || !target(s.prescribedTarget)
       : s.targetMinutes !== null || s.prescribedTarget !== null || s.targetCue)) return false;
@@ -227,15 +228,16 @@ function checkSession(s, completed) {
 
 // Normalize known fields only: imported unknown keys are never injected into app state.
 export function validateData(value) {
-  const fail = () => { throw new Error('This is not a valid Reading Endurance v1 file. Existing data has been kept.'); };
-  if (!value || value.version !== VERSION || !integer(value.nextOrder) || value.nextOrder < 1 ||
+  const fail = () => { throw new Error('This is not a valid Reading Endurance file. Existing data has been kept.'); };
+  const cues = value?.version === 1 ? V1_CUES : CUES;
+  if (!value || (value.version !== 1 && value.version !== VERSION) || !integer(value.nextOrder) || value.nextOrder < 1 ||
     !value.settings || typeof value.settings.setup !== 'boolean' || !target(value.settings.initialTarget) ||
     ('keepScreenAwake' in value.settings && typeof value.settings.keepScreenAwake !== 'boolean') ||
-    !CUES.includes(value.settings.cue) || !Array.isArray(value.sessions) || !Array.isArray(value.targetChanges) ||
+    !cues.includes(value.settings.cue) || !Array.isArray(value.sessions) || !Array.isArray(value.targetChanges) ||
     value.sessions.length > 50000 || value.targetChanges.length > 50000 ||
-    !value.sessions.every(s => checkSession(s, true)) ||
+    !value.sessions.every(s => checkSession(s, true, cues)) ||
     !value.targetChanges.every(t => t && t.kind === 'target' && textId(t.id) && timestamp(t.at) && target(t.target) && integer(t.order) && t.order > 0) ||
-    !(value.active === null || checkSession(value.active, false))) fail();
+    !(value.active === null || checkSession(value.active, false, cues))) fail();
   const events = [...value.sessions, ...value.targetChanges];
   if (new Set(events.map(e => e.id)).size !== events.length || new Set(events.map(e => e.order)).size !== events.length ||
     events.some(e => e.order >= value.nextOrder) || (value.active && events.some(e => e.id === value.active.id))) fail();

@@ -452,13 +452,14 @@ test('frozen v1 exports retain their storage identity, records and replay behavi
   const memory = new Map([['reading-endurance-v1', JSON.stringify(fixture)]]);
   const store = new LocalStore({ getItem: key => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, value) });
   const loaded = store.load();
-  const expected = { ...fixture, settings: { ...fixture.settings, keepScreenAwake: false } };
+  const expected = { ...fixture, version: 2, settings: { ...fixture.settings, keepScreenAwake: false } };
   assert.equal(STORAGE_KEY, 'reading-endurance-v1', 'Schema versions must preserve the established data/lock identity');
-  assert.deepEqual(loaded, expected, 'Loading must preserve historical fields and default the new preference off');
+  assert.deepEqual(loaded, expected, 'Loading must upgrade the version and preserve history and settings');
+  assert.equal(memory.get(STORAGE_KEY), JSON.stringify(fixture), 'Loading alone must leave the original data in place');
   assert.equal(recommend(loaded.settings.initialTarget, loaded.sessions, loaded.targetChanges).target, 7);
   store.save(loaded);
   assert.deepEqual(JSON.parse(memory.get('reading-endurance-v1')), expected, 'Saving must retain every accepted field');
-  const unsupported = JSON.stringify({ ...fixture, version: 2 });
+  const unsupported = JSON.stringify({ ...fixture, version: 3 });
   memory.set('reading-endurance-v1', unsupported);
   assert.throws(() => store.load());
   assert.equal(memory.get('reading-endurance-v1'), unsupported, 'Unsupported data must stay available for export');
@@ -469,7 +470,7 @@ test('versioned schema round trip, duplicate IDs/orders, unsupported version and
   data.sessions = records([{}, { outcome: 'lost', engagedMinutes: null }]);
   data.nextOrder = 3;
   assert.deepEqual(validateData(JSON.parse(JSON.stringify(data))), data);
-  for (const mutate of [d => d.version = 2, d => d.sessions[0].activeMs = -1,
+  for (const mutate of [d => d.version = 3, d => d.sessions[0].activeMs = -1,
     d => d.sessions[1].id = d.sessions[0].id, d => d.sessions[1].order = d.sessions[0].order,
     d => d.sessions[0].engagedMinutes = 99, d => d.settings.cue = 'automatic',
     d => d.sessions[0].targetMinutes = 61, d => d.nextOrder = 1]) {
@@ -480,12 +481,27 @@ test('versioned schema round trip, duplicate IDs/orders, unsupported version and
   assert.deepEqual(validateData(unknown), data);
 });
 
+test('combined cues survive storage and validation for settings, pending reads, and history', () => {
+  const data = emptyData();
+  data.settings.cue = 'both';
+  data.sessions = records([{ cue: 'both' }]);
+  data.nextOrder = 2;
+  data.active = live({ cue: 'both' }).session;
+  const memory = new Map();
+  const store = new LocalStore({ getItem: key => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, value) });
+  store.save(data);
+  assert.deepEqual(store.load(), data);
+  assert.deepEqual(validateData(JSON.parse(memory.get(STORAGE_KEY))), data);
+  assert.throws(() => validateData({ ...data, version: 1 }));
+});
+
 test('screen wake preference defaults off, survives storage, and validates optional v1 input', () => {
   const data = emptyData();
   assert.equal(data.settings.keepScreenAwake, false);
   const old = structuredClone(data);
+  old.version = 1;
   delete old.settings.keepScreenAwake;
-  assert.deepEqual(validateData(old), data, 'Older v1 data must gain only the off default');
+  assert.deepEqual(validateData(old), data, 'v1 data must upgrade and default the missing preference off');
   const memory = new Map();
   const store = new LocalStore({ getItem: key => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, value) });
   for (const enabled of [true, false]) {

@@ -112,8 +112,10 @@ After saving or discarding a read, the navigation offers:
   deletions recalculate the training recommendation.
 - **Settings** to change **Reading cue**, preview it, or enter a new recommendation.
   Changes save automatically; a training target saves when you leave the field or
-  press Enter. Targets must be whole minutes from 2 to 60. Cues can stay Off;
-  unavailable vibration never switches to sound automatically.
+  press Enter. Targets must be whole minutes from 2 to 60. Choose **Off**,
+  **Subtle vibration**, **Brief sound**, or **Sound and vibration**. The combined
+  option requires both browser APIs. If sound cannot start with the combined
+  option selected, vibration can still work.
 
 To prevent automatic screen sleep, open **Settings → Screen**, check **Keep screen
 awake while reading**. The preference saves immediately. This is off by default
@@ -204,12 +206,13 @@ optional engagement report or **Save without feedback**.
 
 Train displays a recommendation and a 2–60 minute override before starting.
 Just read has no target. Neither a target nor a cue stops any session. A target
-cue is separately selected for each Train read and defaults off. Confidence is
-one short pulse/tone; target is two short pulses/tones. At a two-minute target,
-confidence takes precedence; disabling confidence permits the target cue instead.
+cue is separately selected for each Train read and defaults off. Both cue types
+use whichever channels you selected. Confidence uses one pulse or tone per
+channel, and the target uses two. At a two-minute target, confidence takes
+precedence. Disabling confidence permits the target cue instead.
 Vibration uses 200 ms pulses, with a 100 ms gap between the target's two pulses.
 The web API controls duration, not vibration intensity; strength depends on the
-device and its settings. Preview uses the same pulse as the confidence cue.
+device and its settings. Preview uses the same pattern as the confidence cue.
 
 ## Run and validate
 
@@ -580,15 +583,16 @@ The key's `v1` suffix is historical: it identifies the reading store and its
 matching Web Lock, independently of the document's schema version. A schema
 upgrade must retain this identity unless it explicitly discovers old data and
 coordinates with older clients. Renaming the key alone would make old data appear
-absent and create a different lock. No migration is implemented while v1 remains
-the only supported format.
+absent and create a different lock. Version 2 adds the `both` cue value. The app
+accepts v1 data and normalizes it to v2 in memory. The next successful write
+stores v2. Older builds accept only v1, so they cannot read v2 data or exports.
 
 `emptyData()` produces this valid empty document. It is a schema example, not
 starter reading history:
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "nextOrder": 1,
   "settings": {
     "setup": false,
@@ -604,12 +608,12 @@ starter reading history:
 
 | Root field | Meaning |
 | --- | --- |
-| `version` | Exactly `1`; unsupported versions are rejected. |
+| `version` | Writes use `2`. Reads and imports accept `1` or `2`. |
 | `nextOrder` | Positive safe integer allocated when saving a session or manual target change. |
 | `settings.setup` | Whether first-run setup has been saved. |
 | `settings.initialTarget` | Whole minutes, 2–60, used as the replay starting point. Setup offers 10, 20, 30, 45, 60, or Not sure (10). |
-| `settings.cue` | `off`, `vibration`, or `sound`. Empty storage uses Off; setup offers vibration if the API exists. |
-| `settings.keepScreenAwake` | Boolean, off by default. Older v1 documents may omit it; validation normalizes a missing field to `false` and rejects nonbooleans. The storage key and format version remain unchanged. |
+| `settings.cue` | `off`, `vibration`, `sound`, or `both` (v2 only). Empty storage uses Off. Setup starts with vibration if the API exists. |
+| `settings.keepScreenAwake` | Boolean, off by default. Validation normalizes a missing field to `false` and rejects nonbooleans. |
 | `sessions` | Completed session records; maximum 50,000 accepted by validation. |
 | `targetChanges` | Explicit manual recommendation events; maximum 50,000 accepted by validation. |
 | `active` | One recoverable session or `null`. Pending feedback still occupies this slot. |
@@ -628,7 +632,7 @@ Active and completed sessions share these fields:
 | `uncertain` | Boolean retained after recovery or timing ambiguity; excludes progression and continuous records. |
 | `prescribedTarget` | The recommendation at Start, whole minutes 2–60 for Train; null otherwise. |
 | `targetMinutes` | The actual chosen Train target, whole minutes 2–60; null otherwise. |
-| `cue` | Cue channel captured for this read; settings changes do not rewrite old sessions. |
+| `cue` | Cue mode captured at Start, using the same values as `settings.cue`. If combined sound preparation fails, the read records `vibration`. Later settings changes do not rewrite the read. |
 | `confidenceEnabled` | Whether this read requested the optional two-minute confidence cue. |
 | `targetCue` | Whether this Train read requested the separate target cue; false in untargeted modes. |
 | `confidence`, `targetSignal` | Deadline/delivery flag objects, described below. |
@@ -708,7 +712,7 @@ clear-data confirms and checks ownership at the write, including unreadable-data
 reset. Import, discard, delete, and clear actions require explicit confirmation.
 
 Normal export downloads the current in-memory model as
-`reading-endurance-v1.json`. It includes accepted records and any pending read,
+`reading-endurance-v2.json`. It includes accepted records and any pending read,
 but **does not include unsaved settings, feedback edits, or preparation form
 values**. For unreadable data, export retrieves the original stored string as
 `reading-endurance-original-data.json`; that file may not be valid JSON.
@@ -1003,13 +1007,14 @@ Screen wake-lock guidance checked October 7, 2026:
   a secure, visible document can request a screen wake lock. Hidden documents lose
   it; browsers/devices can reject or revoke it. It cannot prevent manual locking.
 
-Vibration is preferred only when its API is exposed; otherwise the setting falls
-back to Off. Sound is never substituted. An optional screen wake lock defaults off
-and is requested only during visible, running reads. Denial/release is shown without
-interrupting the timer. The app releases it when reading pauses or finishes, on
-storage failure, and before page suspension or departure. It makes a new request
-on Resume or foreground return, without polling or retrying a device-initiated
-release. It cannot keep the app foregrounded or overcome device policy.
+Vibration is preferred only when its API is exposed. On load or import, a saved
+cue setting that requires an unavailable API falls back to Off. The optional
+screen wake lock defaults off. The app requests it only during visible, running
+reads and shows denial or release without interrupting the timer. The app
+releases it when reading pauses or finishes, on storage failure, and before page
+suspension or departure. It makes a new request on Resume or foreground return,
+without polling or retrying a device-initiated release. It cannot keep the app
+foregrounded or overcome device policy.
 Reliable OS-managed background/locked-screen cue scheduling would require a
 native implementation and platform-specific permissions/lifecycle handling, with
 device policy and silent/DND behavior still requiring validation.
@@ -1060,8 +1065,8 @@ requirements explain a platform limitation; they are not a planned native releas
 | Active reading time | Timestamp-derived running intervals with paused time excluded; not measured attention. |
 | Uninterrupted interval | A certain session with no recorded interruption; does not prove uninterrupted attention. |
 | Engagement report | Optional Comfortable, Challenging but engaged, Lost the thread, or external-stop answer. |
-| Confidence cue | One optional pulse/tone at 120 active seconds, meaning “You've got this.” |
-| Target cue | Separately enabled two-pulse/tone signal at a Train target; never ends reading. |
+| Confidence cue | One optional pulse, tone, or both at 120 active seconds, meaning “You've got this.” |
+| Target cue | Separately enabled pair of pulses, tones, or both at a Train target. The timer keeps running. |
 | Prescribed target | Recommendation captured before a Train read. |
 | Chosen target / override | Actual target used for that Train read, possibly different from the recommendation. |
 | Recommendation | Derived whole-minute duration from the deterministic product heuristic; not an attention-span estimate. |
