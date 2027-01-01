@@ -1,20 +1,37 @@
 # TODO
 
+Work on these first, in order:
+
+1. [Fetch fresh app-shell assets during updates](#fetch-fresh-app-shell-assets-during-updates) so returning readers get the current release.
+2. [Bring reading actions closer on small screens](#bring-reading-actions-closer-on-small-screens) so new readers can start with two minutes without working through extra setup.
+3. [Explain the next Train recommendation](#explain-the-next-train-recommendation) so readers can see how their feedback affected the target.
+
 ## Fetch Fresh App-Shell Assets During Updates
 
-- Fetch shell assets during service-worker installation without reusing fresh
-  responses from the browser's HTTP cache. A new worker can currently install
-  with an old stylesheet and serve it when the app reopens offline.
+- Revalidate each shell asset during service-worker installation. GitHub Pages
+  serves the assets with a ten-minute HTTP cache lifetime. In a v31-to-v33
+  replay, the new worker activated with old code. When only `core.js` stayed
+  cached, the new UI offered **Sound and vibration** but the old validator
+  silently rejected it.
 - Keep updates waiting while the current app is open and preserve the previous
-  shell if any required asset fails to load. Verify an offline reopen after
-  upgrading from a release whose old stylesheet is still fresh in the HTTP cache.
-  Disable the HTTP cache for the offline reopen to verify the new worker's copy.
+  shell if any required asset fails to load. Test an upgrade with old shell
+  assets still fresh in the HTTP cache. Disable that cache for the offline
+  reopen and verify both the changed stylesheet and a feature that needs the
+  updated `app.js` and `core.js`.
+
+## Check the Shell Before Reporting Offline Readiness
+
+- Check the active worker's required cached assets before Settings reports
+  that the app is ready to reopen offline. With `core.js` missing, Settings
+  still reports readiness and the next offline launch shows an empty main area.
+- Offer repair when the reader is online. Verify that removing a required asset
+  changes the readiness message and that repair restores an offline launch.
 
 ## Retry Offline Setup After a Failed First Visit
 
 - Offer **Retry offline setup** in Settings when the first service-worker
-  registration fails. Reconnecting currently leaves the shell unavailable
-  until the page is reloaded.
+  registration fails. A temporary HTTP 503 for `sw.js` leaves the app usable
+  online, but reconnecting leaves the shell unavailable until reload.
 - Verify that retry after reconnecting reports when the shell is ready and
   allows an offline reopen without requiring a reload to start setup again.
 
@@ -35,7 +52,11 @@
   Comfortable reads at the same target led to a two-minute increase.
 - Use the existing recommendation replay so the explanation follows the same
   rules after overrides, feedback edits, and deletions. Describe the reported
-  outcome and the rule that applied. Keep feedback optional.
+  outcome and the rule that applied. For Two-minute start and Just read, use a
+  simple save confirmation.
+- When an interruption or uncertain timing makes the read ineligible for Train
+  changes, explain this before asking for a **Lost the thread** estimate. Keep
+  feedback and the estimate optional for readers who want them in their history.
 
 ## Reuse the Last Chosen Train Target
 
@@ -63,6 +84,16 @@
   reads and pending feedback governed by the existing session state when
   navigating history. Check Back in an installed Android window as well.
 
+## Make the Current Navigation View Easy to See
+
+- Mark the current Read, Progress, or Settings view with a visible underline or
+  border. The existing tint has only 1.07:1 contrast against the page and loses
+  its distinction in Chrome's forced-colors mode.
+- Keep `aria-current` and the separate keyboard focus indicator. Verify that
+  the active marker remains visible in forced colors and meets the [WCAG 2.2
+  non-text contrast requirement](https://www.w3.org/TR/WCAG22/#non-text-contrast)
+  of at least 3:1 against adjacent colors.
+
 ## Let Readers Hide the Live Timer
 
 - Offer **Hide timer** and **Show timer** during a read for readers who want to
@@ -73,12 +104,25 @@
 
 ## Bring Reading Actions Closer on Small Screens
 
+- Bring the primary action forward in first-run setup and on Read. Make the
+  default 10-minute Train target clear and keep longer cue and training
+  explanations available on demand.
 - Reduce repeated copy before **Start reading** and tighten vertical spacing
   around **Finish** and **Pause** in short reading viewports. Starting at
   390 × 844 already requires scrolling, and **Finish** falls below the fold
   at 320 × 280.
 - Check narrow portrait at enlarged text and short landscape. Keep touch targets
-  generous and cue limitations visible before the read.
+  generous and cue limitations visible before the read. Verify that a new reader
+  can find **Start reading** without prompting or scrolling past setup decisions.
+
+## Keep Finish Duration and Milestone Messages Consistent
+
+- Show minutes and seconds near a commitment or target so 1:59 does not read
+  as “2 minutes of reading” before the two-minute commitment is met.
+- Label uncertain time as an estimate and wait for duration confirmation before
+  reporting a milestone. Correcting a sleep-affected 10-minute Train read to
+  five minutes currently leaves “Your chosen target is reached” on screen.
+- Verify both cases and keep duration storage and training rules unchanged.
 
 ## Preserve Keyboard Focus When Retrying a Failed Save
 
