@@ -24,7 +24,7 @@ let origin;
 let alternateOrigin;
 let chrome;
 let cdp;
-let updateVersion = false;
+let shellRelease = null;
 let serverOffline = false;
 const SECOND_INSTALLATION_PATH = '/other-installation/';
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png' };
@@ -218,10 +218,20 @@ try {
       const path = pathname.startsWith(SECOND_INSTALLATION_PATH) ? pathname.slice(SECOND_INSTALLATION_PATH.length - 1) : pathname;
       const file = resolve(root, `.${path.endsWith('/') ? path + 'index.html' : path}`);
       if (!file.startsWith(root + '/')) throw new Error('outside root');
+      if (shellRelease === 'broken' && path === '/icons/icon-512.png') {
+        response.writeHead(503); response.end(); return;
+      }
       let contents = await readFile(file);
-      if (path === '/sw.js' && updateVersion) contents = Buffer.from(upgradedWorkerSource);
-      if (path === '/style.css' && updateVersion) contents = Buffer.from(`${contents}\n:root { --reading-test-shell: upgraded; }\n`);
-      response.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+      const upgrading = shellRelease === 'broken' || shellRelease === 'updated';
+      if (path === '/sw.js' && upgrading) contents = Buffer.from(upgradedWorkerSource);
+      if (path === '/style.css' && upgrading) contents = Buffer.from(`${contents}\n:root { --reading-test-shell: upgraded; }\n`);
+      // The prior shell predates the combined cue in both the UI and validator.
+      if (shellRelease === 'prior' && path === '/app.js')
+        contents = Buffer.from(contents.toString().replace(/<option value="both"[^\n]*<\/option>/, ''));
+      if (shellRelease === 'prior' && path === '/core.js')
+        contents = Buffer.from(contents.toString().replace(/^(export const CUES = .*), 'both'(\];)$/m, '$1$2'));
+      const cacheControl = shellRelease && ['/style.css', '/app.js', '/core.js'].includes(path) ? 'max-age=600' : 'no-cache';
+      response.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream', 'Cache-Control': cacheControl });
       response.end(contents);
     } catch { response.writeHead(404); response.end('Not found'); }
   });
@@ -2042,8 +2052,9 @@ try {
     assert.deepEqual(JSON.parse(await readFile(download, 'utf8')), await p.data());
     await p.click('[data-view=read]');
   });
-  await test('offline reload retains feedback; updates wait and deliver a complete changed shell', async () => {
+  await test('warm-cache upgrades keep the old read open and deliver a complete new shell offline', async () => {
     const upgradeContext = await context();
+    shellRelease = 'prior';
     let reader = await page(upgradeContext);
     try {
       await reader.wait('#setup-form'); await reader.click('#setup-form [type=submit]');
@@ -2051,10 +2062,34 @@ try {
       const updatedCache = `reading-endurance:${origin}/:${upgradedCacheSuffix}`;
       await until(() => reader.evaluate('navigator.serviceWorker.getRegistration().then(r => !!r?.active)'), 'service worker activation');
       await reader.send('Page.reload'); await reader.wait('#start-form');
+      assert.equal(await reader.evaluate('!!navigator.serviceWorker.controller'), true);
       assert.ok((await reader.evaluate('caches.keys()')).includes(initialCache), 'First load must install the current worker cache');
+      await reader.click('[data-view=settings]'); await reader.wait('#settings-cue');
+      assert.equal(await reader.has('#settings-cue option[value=both]'), false, 'The prior shell must omit the combined cue');
+      assert.equal(await reader.evaluate('import("./core.js").then(m => m.CUES.includes("both"))'), false,
+        'The prior validator must reject the combined cue');
+      await reader.click('[data-view=read]');
       await reader.evaluate('caches.open("unrelated-fixture").then(cache => cache.put("/foreign", new Response("keep")))');
       await reader.click('#start-form [type=submit]'); await reader.wait('#timer'); await reader.advance(30000);
-      updateVersion = true;
+      shellRelease = 'broken';
+      const failedState = await reader.evaluate(`(async () => {
+        const registration = await navigator.serviceWorker.getRegistration();
+        const result = new Promise(resolve => registration.addEventListener('updatefound', () => {
+          const worker = registration.installing;
+          worker.addEventListener('statechange', () => {
+            if (['installed', 'redundant'].includes(worker.state)) resolve(worker.state);
+          });
+        }, { once: true }));
+        await registration.update();
+        return result;
+      })()`);
+      assert.equal(failedState, 'redundant', 'A required asset failure must reject installation');
+      assert.equal(await reader.evaluate('navigator.serviceWorker.getRegistration().then(r => r.waiting === null)'), true);
+      assert.ok((await reader.evaluate('caches.keys()')).includes(initialCache), 'A failed update must retain the previous shell');
+      assert.equal(await reader.evaluate('fetch("./icons/icon-512.png").then(r => r.ok)'), true,
+        'The previous worker must still serve the required asset while its network fetch fails');
+      assert.equal((await reader.data()).active.state, 'running');
+      shellRelease = 'updated';
       await reader.evaluate('navigator.serviceWorker.getRegistration().then(r => r.update())');
       await until(() => reader.evaluate('navigator.serviceWorker.getRegistration().then(r => !!r?.waiting)'), 'waiting update');
       assert.equal(await reader.has('#timer'), true);
@@ -2118,12 +2153,16 @@ try {
         assert.equal(await reader.evaluate('getComputedStyle(document.documentElement).getPropertyValue("--reading-test-shell").trim()'), 'upgraded',
           'The activated worker must deliver the changed stylesheet without network or HTTP-cache fallback');
         assert.deepEqual(await reader.data(), saved, 'Offline startup after activation must retain local reading data');
+        await reader.click('[data-view=settings]'); await reader.wait('#settings-cue');
+        assert.equal(await reader.has('#settings-cue option[value=both]'), true, 'The updated app must offer the combined cue');
+        await reader.set('#settings-cue', 'both');
+        assert.equal((await reader.data()).settings.cue, 'both', 'The updated core must validate and save the combined cue offline');
       } finally {
         serverOffline = false;
         await reader.send('Network.setCacheDisabled', { cacheDisabled: false });
       }
     } finally {
-      updateVersion = false;
+      shellRelease = null;
       await close(reader);
     }
   });

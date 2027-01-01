@@ -2,19 +2,6 @@
 
 Items are ordered by priority.
 
-## Fetch Fresh App-Shell Assets During Updates
-
-- Revalidate each shell asset during service-worker installation. GitHub Pages
-  serves the assets with a ten-minute HTTP cache lifetime. In a v31-to-v33
-  replay, the new worker activated with old code. When only `core.js` stayed
-  cached, the new UI offered **Sound and vibration** but the old validator
-  silently rejected it.
-- Keep updates waiting while the current app is open and preserve the previous
-  shell if any required asset fails to load. Test an upgrade with old shell
-  assets still fresh in the HTTP cache. Disable that cache for the offline
-  reopen and verify both the changed stylesheet and a feature that needs the
-  updated `app.js` and `core.js`.
-
 ## Preserve Keyboard Focus When Retrying a Failed Save
 
 - Put the storage error and **Retry storage** near the feedback form's save

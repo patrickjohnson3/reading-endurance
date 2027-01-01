@@ -764,7 +764,9 @@ At present, `SHELL` contains the scope root, `index.html`, `style.css`, `app.js`
 by the browser's worker update mechanism, not included in that asset cache.
 
 - Install resolves shell URLs against `self.registration.scope` and uses
-  `cache.addAll()`; a required fetch failure prevents successful installation.
+  `cache.addAll()` with requests that revalidate HTTP-cache entries, even when
+  fresh. A required fetch failure prevents successful installation and leaves the
+  active shell available.
 - Fetch handling is cache-first only for GET requests whose complete URL is in
   that list. A miss falls back to network without adding arbitrary URLs to the cache.
   Unlisted paths or query variants are not offline navigation routes.
@@ -838,13 +840,13 @@ names, portrait/landscape/desktop bounds, enlarged text, and safe-area emulation
 Temporary browser state/downloads/default screenshots are removed in cleanup, including
 tested startup failures.
 
-PWA coverage uses the service worker: it installs an initial shell, waits for a
-changed worker during an active read, reloads pending feedback offline, closes the
-old controlled page, and checks the activated cache's complete asset set. It then
-disables the HTTP cache and takes the server offline. It loads the linked manifest
-and icons, navigates to the declared start URL, and checks that the changed
-stylesheet comes from the new shell. Home-screen installation still requires a
-device check.
+PWA coverage installs a shell with fresh HTTP-cache entries and checks that a
+failed asset fetch leaves that shell usable. A subsequent update waits during an
+active read, retains pending feedback on an offline reload, and activates after
+the old controlled page closes. With the server offline and the HTTP cache
+disabled, the test opens the manifest start URL, checks the new stylesheet and
+icons, and saves the combined cue through the updated UI and validator.
+Home-screen installation still requires a device check.
 
 Tests are regression evidence, not a complete browser support matrix or a substitute
 for Android device and assistive-technology checks. The validation record below
