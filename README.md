@@ -13,10 +13,25 @@ architecture, and lifecycle details; read it before changing behavior.
 [AGENTS.md](AGENTS.md) contains enforceable contributor rules for the whole
 repository; there are no nested instruction files.
 
+## Intended Use
+
+Use Reading Endurance to build a habit of reading in gradually longer,
+uninterrupted stretches. It's especially suited to fiction, narrative nonfiction,
+and other long-form prose. In **Train**, your target is a milestone. The timer
+keeps running when you reach it, and you choose when to finish. Your optional
+engagement reports can help guide future Train targets.
+
+How you approach the material matters more than its genre. The same chapter can
+be a continuous read one day and study material the next. For active studying,
+note-taking, exercises, and other demanding tasks, use
+[CogTimer](https://patrickjohnson3.github.io/cognitive-interval-timer/) when you
+want planned periods of work and rest.
+
 ## Contents
 
 For readers:
 
+- [Intended Use](#intended-use)
 - [Reader guide: open the app, settings, backups, and recovery](#reader-guide)
 - [First read](#first-read)
 - [Goals and non-goals](#goals-and-non-goals)
