@@ -23,6 +23,7 @@ let clock = null;
 let view = 'read';
 let historyLimit = HISTORY_BATCH_SIZE;
 let mode = 'start';
+let trainTargetDraft = null;
 let locked = false;
 let acquiring = false;
 let releaseLock;
@@ -177,7 +178,7 @@ function renderRead() {
       ['free','Just read','An open-ended timer. No prescribed duration.']].map(([key,name,description]) =>
       `<label class="mode"><input type="radio" name="mode" value="${key}" ${mode === key ? 'checked' : ''}><span><strong>${name}</strong><small>${description}</small></span></label>`).join('')}</fieldset>
     <section id="train-controls" class="panel" ${mode !== 'train' ? 'hidden' : ''}>
-    <label class="field"><span>Your target for this read</span><div class="row"><input name="target" id="session-target" type="number" min="2" max="60" step="1" value="${target}" ${mode !== 'train' ? 'disabled' : ''} required><span>minutes</span></div></label>
+    <label class="field"><span>Your target for this read</span><div class="row"><input name="target" id="session-target" type="number" min="2" max="60" step="1" value="${trainTargetDraft ?? target}" ${mode !== 'train' ? 'disabled' : ''} required><span>minutes</span></div></label>
     <p class="help">Recommendation: ${target} minutes. An override is kept separately. Reaching your target never ends the read.</p>
     <label class="check"><input id="target-cue" name="targetCue" type="checkbox" ${db.settings.cue === 'off' ? 'disabled' : ''}><span>Optional target cue — two short pulses, tones, or both</span></label>
     <p class="help" id="collision-note" hidden>At a two-minute target, only the confidence cue is used. Turn it off if you prefer the target cue.</p></section>
@@ -486,6 +487,7 @@ async function startRead(form) {
     confidenceEnabled: !!form.elements.confidence?.checked,
     targetCue: !!form.elements.targetCue?.checked, wall: Date.now() });
   if (!persist(next)) { submit.disabled = false; return; }
+  trainTargetDraft = null;
   clock = new ReadingClock(db.active, performance.now(), Date.now());
   if (ready) announce('');
   render();
@@ -640,6 +642,7 @@ document.addEventListener('change', async event => {
       if (!isCurrentImport()) return;
       if (!persist(imported)) return false;
       clock = null; needsRecovery = !!db.active && db.active.state !== 'awaiting-feedback';
+      trainTargetDraft = null;
       view = 'read'; normalizeCue(); render(); announce('Data imported.');
     });
   } catch (error) {
@@ -658,6 +661,11 @@ document.addEventListener('click', async event => {
   if (!button) return;
   const action = button.dataset.action;
   if (button.dataset.view && !db.active && locked && !corrupt) {
+    const target = $('#session-target');
+    if (target && target.value !== target.defaultValue) {
+      const minutes = target.valueAsNumber;
+      trainTargetDraft = Number.isInteger(minutes) && minutes >= 2 && minutes <= 60 ? minutes : null;
+    }
     view = button.dataset.view; announce(''); render(); return;
   }
   if (action === 'close-dialog') { dialog.close(); return; }
@@ -749,6 +757,7 @@ document.addEventListener('click', async event => {
         const fresh = emptyData();
         store.save(fresh);
         db = fresh; corrupt = false; clearError(); clock = null; needsRecovery = false; mode = 'start'; view = 'read';
+        trainTargetDraft = null;
         stopCue(); render(); announce('Local data cleared.');
       } catch { showError('Storage is inaccessible. Local data could not be cleared.'); return false; }
     });
@@ -816,6 +825,7 @@ function load() {
   try {
     store = new LocalStore(window.localStorage);
     db = store.load();
+    trainTargetDraft = null;
     corrupt = false; clearError(); normalizeCue();
     needsRecovery = !!db.active && db.active.state !== 'awaiting-feedback';
     clock = null; render();

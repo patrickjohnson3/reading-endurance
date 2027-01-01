@@ -1234,6 +1234,39 @@ try {
     await p.click('input[name=mode][value=start]');
     assert.equal(await p.evaluate('document.querySelector("#start-form").checkValidity()'), true);
   });
+  await test('a Train target override survives navigation until the read starts', async () => {
+    const reader = await page(await context());
+    try {
+      await reader.wait('#setup-form'); await reader.set('#setup-cue', 'off');
+      await reader.click('#setup-form [type=submit]'); await reader.wait('#start-form');
+      await reader.click('input[name=mode][value=train]');
+      const target = () => reader.evaluate('document.querySelector("#session-target").value');
+      assert.equal(await target(), '10');
+      await reader.click('#session-target');
+      await reader.evaluate('document.activeElement.select()');
+      await reader.send('Input.insertText', { text: '23' });
+      await reader.click('[data-view=settings]'); await reader.wait('#target-form');
+      assert.equal(await reader.evaluate('document.querySelector("#target-form input").value'), '10');
+      assert.deepEqual((await reader.data()).targetChanges, [], 'A per-read override must not change the recommendation');
+      await reader.click('[data-view=read]'); await reader.wait('#session-target');
+      assert.equal(await target(), '23', 'Returning from Settings must preserve the chosen target');
+      await reader.click('[data-view=settings]'); await reader.set('#target-form input', '30');
+      await reader.click('[data-view=read]'); await reader.wait('#session-target');
+      assert.match(await reader.text(), /Recommended: 30 minutes/);
+      assert.equal(await target(), '23', 'A new recommendation must not overwrite a prepared read');
+      await reader.click('#start-form [type=submit]'); await reader.wait('#timer');
+      const { active } = await reader.data();
+      assert.equal(active.targetMinutes, 23);
+      assert.equal(active.prescribedTarget, 30);
+      await reader.click('[data-action=finish]'); await reader.wait('#feedback-form');
+      await reader.click('#feedback-form [name=skip]'); await reader.wait('#session-target');
+      assert.equal(await target(), '30', 'The next read must start from the recommendation');
+      await reader.set('#session-target', '61');
+      await reader.click('[data-view=settings]'); await reader.set('#target-form input', '35');
+      await reader.click('[data-view=read]'); await reader.wait('#session-target');
+      assert.equal(await target(), '35', 'An invalid draft must not override the recommendation');
+    } finally { await close(reader); }
+  });
   await test('two-minute start continues, cues once, freezes at Finish and saves neutrally', async () => {
     const reader = await page(await context());
     try {
