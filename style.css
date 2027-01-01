@@ -61,6 +61,9 @@ select { width: 100%; }
 .feedback { border: 0; padding: 0; margin: 1.5rem 0; }
 .feedback label { display: flex; gap: .8rem; align-items: center; border-bottom: 1px solid var(--line); min-height: 57px; cursor: pointer; }
 .feedback input { margin: 0; }
+.confirmed-duration { min-inline-size: 0; margin-inline: 0; }
+.confirmed-duration .field { margin: 0; max-width: 100%; }
+.confirmed-duration input { width: 6rem; }
 .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .8rem; }
 .metric { border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: min(1.2rem, 20px); }
 .metric strong { display: block; font-size: 1.7rem; font-weight: 500; }

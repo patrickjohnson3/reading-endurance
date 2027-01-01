@@ -154,8 +154,10 @@ it. **Clear all local data…** also removes all of those items after confirmati
   page was closed or on this screen is not added. **Discard this session…** asks
   before deleting this read; your other saved reads stay. Recovered reads remain
   interrupted and do not change training or longest-engaged records.
-- After **Finish**, duration is frozen; save your feedback before closing because
-  unsubmitted answers are not restored on reload.
+- After **Finish**, duration is frozen. If asked to confirm active time, check the
+  **Minutes** and **Seconds**, adjust them if needed, then save. Leaving both
+  fields untouched keeps the original duration. Save your feedback before
+  closing because unsubmitted answers are not restored on reload.
 - If saving fails, keep the page open, check that your browser allows local storage,
   and choose **Retry storage**. In Settings, this saves the valid changes still
   shown in the controls; for other forms, submit the unsaved form again. An export
@@ -478,6 +480,11 @@ retains existing deadline/attempt provenance, and excludes the read from progres
 and longest-engaged records. The storage format has no separate user-corrected
 duration field; uncertainty remains even when the source milliseconds are untouched.
 A durably finished read reloads into pending feedback with the same frozen duration.
+For uncertain reads, the confirmation fields show whole minutes and seconds
+with sub-seconds omitted, matching the live timer. Saving them untouched keeps
+the frozen milliseconds. Editing either field records the entered whole
+seconds, even if you edit it back to its starting value. Confirming time still
+leaves the read marked uncertain and interrupted.
 
 On some platforms the monotonic clock does not advance through system sleep.
 While a running page is hidden, the live clock retains the interval's starting

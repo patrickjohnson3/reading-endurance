@@ -1512,12 +1512,13 @@ try {
         await reader.evaluate(`document.dispatchEvent(new Event('resume')); testVisible(true);`);
         assert.equal((await reader.data()).active.activeMs, running.activeMs, 'Repeated resume events must not double-count sleep');
         await reader.click('[data-action=finish]'); await reader.wait('#feedback-form');
-        assert.equal(await reader.evaluate('document.querySelector("[name=corrected]").value'), String(afterLock));
+        assert.equal(await reader.evaluate('document.querySelector("[name=confirmedMinutes]").value'), String(afterLock));
+        assert.equal(await reader.evaluate('document.querySelector("[name=confirmedSeconds]").value'), '0');
         await reader.advance(60000);
         assert.equal((await reader.data()).active.activeMs, running.activeMs, 'Finish must freeze the caught-up duration');
-        await reader.set('[name=corrected]', ''); await reader.click('#feedback-form [name=skip]');
+        await reader.set('[name=confirmedSeconds]', ''); await reader.click('#feedback-form [name=skip]');
         assert.equal(await reader.has('#feedback-form'), true, 'Ambiguous sleep time still requires confirmation');
-        await reader.set('[name=corrected]', String(afterLock)); await reader.click('input[value=comfortable]');
+        await reader.set('[name=confirmedSeconds]', '0'); await reader.click('input[value=comfortable]');
         await reader.click('#feedback-form .primary'); await reader.wait('#start-form');
         const saved = (await reader.data()).sessions.at(-1);
         assert.equal(saved.activeMs, afterLock * 60000);
@@ -1730,11 +1731,11 @@ try {
     assert.equal((await p.data()).active.confidence.attempted, false);
     assert.equal((await p.data()).active.activeMs, 120000);
     await p.click('[data-action=finish]'); await p.wait('#feedback-form');
-    await p.set('input[name=corrected]', ''); await p.click('#feedback-form [name=skip]');
+    await p.set('[name=confirmedMinutes]', ''); await p.click('#feedback-form [name=skip]');
     assert.equal(await p.has('#feedback-form'), true);
-    await p.set('input[name=corrected]', '3'); await p.click('input[value=lost]'); await p.set('input[name=estimate]', '2.9');
+    await p.set('[name=confirmedMinutes]', '3'); await p.click('input[value=lost]'); await p.set('input[name=estimate]', '2.9');
     assert.equal(await p.evaluate('document.querySelector("#feedback-form").checkValidity()'), true);
-    await p.set('input[name=corrected]', '1.8');
+    await p.set('[name=confirmedMinutes]', '1'); await p.set('[name=confirmedSeconds]', '48');
     const pending = await p.data();
     await p.evaluate(`window.correctionOriginalSet = Storage.prototype.setItem;
       Storage.prototype.setItem = function(key, value) {
@@ -1745,12 +1746,13 @@ try {
     assert.deepEqual(await p.data(), pending, 'A failed corrected Save must preserve the pending duration');
     await p.evaluate('Storage.prototype.setItem = correctionOriginalSet'); await p.click('[data-action=retry-storage]');
     assert.deepEqual(await p.data(), pending, 'Retry storage must not commit an unsaved duration correction');
-    assert.equal(await p.evaluate('document.querySelector("input[name=corrected]").value'), '1.8');
+    assert.equal(await p.evaluate('document.querySelector("[name=confirmedMinutes]").value'), '1');
+    assert.equal(await p.evaluate('document.querySelector("[name=confirmedSeconds]").value'), '48');
     await p.click('#feedback-form [name=skip]'); await p.wait('#start-form');
     assert.equal((await p.data()).sessions.at(-1).activeMs, 108000);
     assert.equal((await p.data()).sessions.at(-1).interruptions, 1);
   });
-  await test('corrected fractional durations show and accept the full engagement bound', async () => {
+  await test('uncertain duration confirmation shows minutes and seconds and preserves untouched precision', async () => {
     const reader = await page(await context());
     try {
       await reader.evaluate('navigator.serviceWorker.ready');
@@ -1758,30 +1760,72 @@ try {
       assert.equal(await reader.evaluate('!!navigator.serviceWorker.controller'), true, 'Exercise the cached app shell');
       await reader.set('#setup-cue', 'off'); await reader.click('#setup-form [type=submit]');
       await reader.click('#start-form [type=submit]'); await reader.wait('#timer');
-      await reader.advance(60000); await reader.evaluate('testClock.shift(60000)'); await reader.advance(1000);
-      assert.equal((await reader.data()).active.uncertain, true);
+      await reader.advance(577000); await reader.evaluate('testClock.shift(60000)'); await reader.advance(1038.4);
       await reader.click('[data-action=finish]'); await reader.wait('#feedback-form');
-      await reader.click('#feedback-form [value=lost]');
-      for (const [entered, expected] of [['0.29', '0.29'], ['1.13', '1.13'], ['1.137', '1.137'], ['1.130', '1.13']]) {
-        await reader.set('#feedback-form [name=corrected]', entered);
-        await reader.set('#feedback-form [name=estimate]', expected);
-        assert.equal(await reader.evaluate('document.querySelector("#feedback-form [name=estimate]").max'), expected);
-        assert.ok((await reader.evaluate('document.querySelector("#feedback-form .estimate .help").textContent')).startsWith(`Between 0 and ${expected} minutes.`), 'Visible guidance must match the valid upper bound');
-        assert.equal(await reader.evaluate('document.querySelector("#feedback-form").checkValidity()'), true);
+      const { active } = await reader.data();
+      assert.equal(active.uncertain, true);
+      assert.equal(active.activeMs, 578038.4);
+      await reader.send('Page.reload'); await reader.wait('#feedback-form');
+      assert.deepEqual(await reader.evaluate('[...document.querySelectorAll("#feedback-form .panel input")].map(input => input.value)'), ['9', '38']);
+      const { nodes } = await reader.send('Accessibility.getFullAXTree');
+      for (const label of ['Minutes', 'Seconds']) {
+        assert.ok(nodes.some(node => node.role?.value === 'spinbutton' && node.name?.value === label), label);
       }
-      await reader.set('#feedback-form [name=estimate]', '1.14');
-      assert.equal(await reader.evaluate('document.querySelector("#feedback-form").checkValidity()'), false);
-      await reader.set('#feedback-form [name=estimate]', '1.13');
+      for (const [width, height] of [[320, 300], [568, 320], [1280, 900]]) {
+        await reader.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 1000 });
+        await reader.evaluate('document.documentElement.style.fontSize = "200%"; document.querySelector("#main").focus()');
+        assert.equal(await reader.evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+        for (const name of ['confirmedMinutes', 'confirmedSeconds']) {
+          await reader.press('Tab');
+          assert.equal(await reader.evaluate('document.activeElement.name'), name);
+          assert.equal(await reader.evaluate('document.activeElement.inputMode'), 'numeric');
+          assert.ok(await reader.evaluate('document.activeElement.getBoundingClientRect().height >= 48'));
+          assert.ok(await reader.evaluate('getComputedStyle(document.activeElement).outlineWidth !== "0px"'));
+        }
+      }
+      await reader.evaluate('document.documentElement.style.fontSize = ""');
+      await reader.click('#feedback-form [value=lost]');
+      // This estimate fits the frozen time but exceeds the whole seconds on display.
+      await reader.set('[name=estimate]', '9.63397');
       await reader.click('#feedback-form .primary'); await reader.wait('#start-form');
       const saved = (await reader.data()).sessions[0];
-      assert.equal(saved.activeMs, 67800, '1.13 minutes is exactly 67.8 seconds');
-      assert.equal(saved.engagedMinutes, 1.13);
+      assert.equal(saved.activeMs, 578038.4);
+      assert.equal(saved.engagedMinutes, 9.63397);
       assert.equal(saved.outcome, 'lost');
       assert.equal(saved.uncertain, true);
       assert.equal(saved.interruptions, 1);
-      await reader.click('[data-view=progress]'); await reader.click('[data-action=edit]'); await reader.wait('#edit-form');
-      assert.equal(await reader.evaluate('document.querySelector("#edit-form [name=estimate]").max'), '1.13');
-      assert.ok((await reader.evaluate('document.querySelector("#edit-form .estimate .help").textContent')).startsWith('Between 0 and 1.13 minutes.'));
+    } finally { await close(reader); }
+  });
+  await test('edited confirmation uses whole seconds and enforces the duration and estimate limits', async () => {
+    const reader = await page(await context());
+    try {
+      await reader.set('#setup-cue', 'off'); await reader.click('#setup-form [type=submit]');
+      await reader.click('#start-form [type=submit]'); await reader.wait('#timer');
+      await reader.advance(119000); await reader.evaluate('testClock.shift(60000)'); await reader.advance(999.9);
+      await reader.click('[data-action=finish]'); await reader.wait('#feedback-form');
+      assert.deepEqual(await reader.evaluate('[...document.querySelectorAll("#feedback-form .panel input")].map(input => input.value)'), ['1', '59']);
+      const pending = await reader.data();
+      const valid = () => reader.evaluate('document.querySelector("#feedback-form").checkValidity()');
+      for (const [minutes, seconds] of [['', '0'], ['-1', '0'], ['0.5', '0'], ['1', ''], ['1', '-1'], ['1', '0.5'], ['1', '60'], ['10081', '0'], ['10080', '1']]) {
+        await reader.set('[name=confirmedMinutes]', minutes); await reader.set('[name=confirmedSeconds]', seconds);
+        assert.equal(await valid(), false, `${minutes} min ${seconds} sec`);
+        await reader.click('#feedback-form [name=skip]');
+        assert.deepEqual(await reader.data(), pending, 'Invalid duration must remain pending even when skipping feedback');
+      }
+      for (const minutes of ['0', '10080']) {
+        await reader.set('[name=confirmedMinutes]', minutes); await reader.set('[name=confirmedSeconds]', '0');
+        assert.equal(await valid(), true, `${minutes} min 0 sec`);
+      }
+      await reader.set('[name=confirmedMinutes]', '1'); await reader.set('[name=confirmedSeconds]', '59');
+      await reader.click('#feedback-form [value=lost]');
+      await reader.set('[name=estimate]', '1.99');
+      assert.equal(await valid(), false, 'The edited 1:59 is shorter than 1.99 minutes');
+      await reader.set('[name=estimate]', '1.98');
+      assert.equal(await valid(), true);
+      await reader.click('#feedback-form .primary'); await reader.wait('#start-form');
+      const saved = (await reader.data()).sessions[0];
+      assert.equal(saved.activeMs, 119000, 'Editing back to the displayed value uses the entered seconds');
+      assert.equal(saved.engagedMinutes, 1.98);
     } finally { await close(reader); }
   });
   await test('leaving Settings cancels a pending import', async () => {

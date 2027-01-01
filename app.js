@@ -14,6 +14,7 @@ const Audio = window.AudioContext || window.webkitAudioContext;
 const modeNames = { start: 'Two-minute start', train: 'Train', free: 'Just read' };
 const outcomeNames = { comfortable: 'Comfortable', challenging: 'Challenging but engaged', lost: 'Lost the thread', external: 'Stopped for another reason' };
 const HISTORY_BATCH_SIZE = 30;
+const MAX_CONFIRMED_MINUTES = 10080;
 let db = emptyData();
 let store;
 let clock = null;
@@ -196,21 +197,28 @@ function renderActive() {
     ${s.uncertain ? '<p class="help">Duration needs confirmation before saving. This read is excluded from training changes and longest engaged records.</p>' : ''}`;
 }
 
-function feedbackFields(session) {
+function feedbackFields(session, confirmingDuration = false) {
   return `<fieldset class="feedback"><legend>How was your engagement? <span class="muted">Optional</span></legend>
     ${OUTCOMES.map(outcome => `<label><input type="radio" name="outcome" value="${outcome}" ${session.outcome === outcome ? 'checked' : ''}>${outcomeNames[outcome]}</label>`).join('')}</fieldset>
     <div class="estimate" ${session.outcome === 'lost' ? '' : 'hidden'}><label class="field"><span>Roughly how many active minutes were you still following the text? <span class="muted">Optional</span></span>
     <input type="number" name="estimate" min="0" max="${session.activeMs / 60000}" step="any" value="${session.engagedMinutes ?? ''}"></label>
-    <p class="help">Between 0 and ${Math.floor(session.activeMs / 600) / 100} minutes. Leave blank if you do not know. Stopping when you lose the thread is appropriate.</p></div>`;
+    <p class="help">${confirmingDuration ? 'Keep your estimate within the confirmed active time above.'
+      : `Between 0 and ${Math.floor(session.activeMs / 600) / 100} minutes.`} Leave blank if you do not know. Stopping when you lose the thread is appropriate.</p></div>`;
 }
 
 function renderFeedback() {
   const s = db.active;
+  const seconds = Math.floor(s.activeMs / 1000);
   return `<p class="eyebrow">Read finished</p><h1>${minutes(s.activeMs)} minutes of reading.</h1>
     <p class="muted">${s.mode === 'start' && s.activeMs >= 120000 ? 'Your two-minute starting commitment is met.' : s.mode === 'train' && s.activeMs >= s.targetMinutes * 60000 ? 'Your chosen target is reached.' : 'This reading time can be saved.'} The timer is stopped.</p>
     ${s.interruptions ? '<p class="help">Interrupted read. Active segments are added for total time, not called continuous reading.</p>' : ''}
-    <form id="feedback-form">${s.uncertain ? `<section class="panel"><p>Timing was interrupted or the device clock changed. Confirm or correct the active duration. This read will remain marked uncertain and interrupted.</p><label class="field"><span>Confirmed active minutes</span><input name="corrected" type="number" min="0" step="any" max="10080" value="${s.activeMs / 60000}" required></label></section>` : ''}
-    ${feedbackFields(s)}<div class="actions"><button type="submit" class="primary">Save read</button><button type="submit" name="skip" value="yes" formnovalidate>Save without feedback</button></div></form>
+    <form id="feedback-form">${s.uncertain ? `<fieldset class="panel confirmed-duration"><legend>Confirmed active time</legend>
+      <p>Timing was interrupted or the device clock changed. Confirm or correct the active duration. This read will remain marked uncertain and interrupted.</p>
+      <div class="row">
+        <label class="field"><span>Minutes</span><input name="confirmedMinutes" type="number" inputmode="numeric" min="0" max="${MAX_CONFIRMED_MINUTES}" step="1" value="${Math.floor(seconds / 60)}" required></label>
+        <label class="field"><span>Seconds</span><input name="confirmedSeconds" type="number" inputmode="numeric" min="0" max="59" step="1" value="${seconds % 60}" required></label>
+      </div></fieldset>` : ''}
+    ${feedbackFields(s, s.uncertain)}<div class="actions"><button type="submit" class="primary">Save read</button><button type="submit" name="skip" value="yes" formnovalidate>Save without feedback</button></div></form>
     <p class="help">Your report describes engagement, not measured comprehension.</p><button class="quiet" type="button" data-action="discard">Discard read…</button>`;
 }
 
@@ -298,7 +306,10 @@ function render(focus = true) {
   if (!locked) main.innerHTML = `<h1>${supportedBrowser ? 'Open in another tab.' : 'A supported browser is needed.'}</h1><p>${supportedBrowser ? 'Only one tab can manage reading at a time. Close the other Reading Endurance tab, then try again.' : 'This browser cannot coordinate local reads safely across tabs. Use a current browser on HTTPS or localhost.'}</p><button type="button" data-action="retry-lock">Try again</button>`;
   else if (corrupt) main.innerHTML = '<h1>Local data needs attention.</h1><p>Saved data could not be read. Nothing has been overwritten. Export the original data before resetting it, or retry storage.</p>';
   else if (needsRecovery) main.innerHTML = renderRecovery();
-  else if (db.active?.state === 'awaiting-feedback') main.innerHTML = renderFeedback();
+  else if (db.active?.state === 'awaiting-feedback') {
+    main.innerHTML = renderFeedback();
+    if (db.active.uncertain) syncConfirmedDuration($('#feedback-form'));
+  }
   else if (reading) main.innerHTML = renderActive();
   else if (!db.settings.setup) main.innerHTML = renderSetup();
   else main.innerHTML = view === 'progress' ? renderProgress() : view === 'settings' ? renderSettings() : renderRead();
@@ -330,12 +341,25 @@ function syncCollision() {
   if (collision) $('#target-cue').checked = false;
 }
 
-function syncEstimate(form) {
-  if (!form?.elements.corrected) return;
-  const value = Number(form.elements.corrected.value);
-  if (!Number.isFinite(value) || value < 0) return;
-  form.elements.estimate.max = value;
-  form.querySelector('.estimate .help').textContent = `Between 0 and ${value} minutes. Leave blank if you do not know. Stopping when you lose the thread is appropriate.`;
+function confirmedActiveMs(form) {
+  if (!form.dataset.durationEdited) return db.active.activeMs;
+  const { confirmedMinutes, confirmedSeconds } = form.elements;
+  return confirmedMinutes.valueAsNumber * 60000 + confirmedSeconds.valueAsNumber * 1000;
+}
+
+function syncConfirmedDuration(form) {
+  const { confirmedMinutes, confirmedSeconds, estimate } = form.elements;
+  const activeMs = confirmedActiveMs(form);
+  confirmedSeconds.setCustomValidity(activeMs > MAX_CONFIRMED_MINUTES * 60000
+    ? 'Enter a time of 10,080 minutes or less.' : '');
+  if (!confirmedMinutes.validity.valid || !confirmedSeconds.validity.valid) return;
+  estimate.max = activeMs / 60000;
+}
+
+function markConfirmationEdit(input) {
+  if (input.name !== 'confirmedMinutes' && input.name !== 'confirmedSeconds') return;
+  input.form.dataset.durationEdited = 'true';
+  syncConfirmedDuration(input.form);
 }
 
 function markRecoveryEdit(input) {
@@ -460,7 +484,8 @@ async function startRead(form) {
 
 function saveFeedback(form, skip, editedOrder) {
   // Skipping feedback bypasses an irrelevant estimate, but duration confirmation stays required.
-  if (form.elements.corrected && !form.elements.corrected.reportValidity()) return;
+  const { confirmedMinutes, confirmedSeconds } = form.elements;
+  if (confirmedMinutes && !(confirmedMinutes.reportValidity() && confirmedSeconds.reportValidity())) return;
   const formData = new FormData(form);
   const outcome = skip ? null : (formData.get('outcome') || null);
   const estimateText = formData.get('estimate');
@@ -476,7 +501,7 @@ function saveFeedback(form, skip, editedOrder) {
     } else {
       const data = db.active?.uncertain ? structuredClone(db) : db;
       if (data.active?.uncertain) {
-        data.active.activeMs = Number(formData.get('corrected')) * 60000;
+        data.active.activeMs = confirmedActiveMs(form);
         data.active.interruptions = Math.max(1, data.active.interruptions);
         data.active.confidence.passed ||= data.active.activeMs >= 120000;
         data.active.targetSignal.passed ||= data.active.targetMinutes !== null && data.active.activeMs >= data.active.targetMinutes * 60000;
@@ -587,7 +612,7 @@ document.addEventListener('change', async event => {
     estimate.querySelector('input').disabled = estimate.hidden;
   }
   syncCollision();
-  if (event.target.name === 'corrected') syncEstimate(event.target.form);
+  markConfirmationEdit(event.target);
   const input = event.target;
   if (input.id !== 'import-file') return;
   const sequence = ++importSequence;
@@ -615,7 +640,7 @@ document.addEventListener('change', async event => {
 document.addEventListener('input', event => {
   markRecoveryEdit(event.target);
   if (event.target.id === 'session-target') syncCollision();
-  if (event.target.name === 'corrected') syncEstimate(event.target.form);
+  markConfirmationEdit(event.target);
 });
 
 document.addEventListener('click', async event => {
