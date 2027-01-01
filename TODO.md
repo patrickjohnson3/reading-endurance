@@ -1,10 +1,6 @@
 # TODO
 
-Work on these first, in order:
-
-1. [Fetch fresh app-shell assets during updates](#fetch-fresh-app-shell-assets-during-updates) so returning readers get the current release.
-2. [Bring reading actions closer on small screens](#bring-reading-actions-closer-on-small-screens) so new readers can start with two minutes without working through extra setup.
-3. [Explain the next Train recommendation](#explain-the-next-train-recommendation) so readers can see how their feedback affected the target.
+Items are ordered by priority.
 
 ## Fetch Fresh App-Shell Assets During Updates
 
@@ -18,6 +14,15 @@ Work on these first, in order:
   assets still fresh in the HTTP cache. Disable that cache for the offline
   reopen and verify both the changed stylesheet and a feature that needs the
   updated `app.js` and `core.js`.
+
+## Preserve Keyboard Focus When Retrying a Failed Save
+
+- Put the storage error and **Retry storage** near the feedback form's save
+  controls. On a short phone viewport a failed tap on **Save read** can appear
+  to do nothing because the error is entirely above the visible area.
+- Keep focus on **Retry storage** if it fails again. When storage recovers,
+  return focus to **Save read** so the reader can submit the preserved answers.
+  Check both outcomes with the keyboard in a short viewport.
 
 ## Check the Shell Before Reporting Offline Readiness
 
@@ -35,36 +40,14 @@ Work on these first, in order:
 - Verify that retry after reconnecting reports when the shell is ready and
   allows an offline reopen without requiring a reload to start setup again.
 
-## Restore Sound for Future Reading Cues
+## Keep Finish Duration and Milestone Messages Consistent
 
-- Offer **Enable sound** during a running read when the reader selected sound,
-  the audio context is suspended after returning to the app, and a future cue
-  is still eligible. Use the reader's gesture to restore audio without pausing
-  the read or changing its recorded duration or interruptions.
-- Keep missed cues silent. Verify that the next eligible foreground cue sounds
-  once, denied audio leaves the read usable, and a late audio response after
-  Finish or backgrounding produces no cue.
-
-## Explain the Next Train Recommendation
-
-- After saving a Train read, show the next recommended target and briefly
-  explain why it changed or stayed the same. For example, explain when two
-  Comfortable reads at the same target led to a two-minute increase.
-- Use the existing recommendation replay so the explanation follows the same
-  rules after overrides, feedback edits, and deletions. Describe the reported
-  outcome and the rule that applied. For Two-minute start and Just read, use a
-  simple save confirmation.
-- When an interruption or uncertain timing makes the read ineligible for Train
-  changes, explain this before asking for a **Lost the thread** estimate. Keep
-  feedback and the estimate optional for readers who want them in their history.
-
-## Reuse the Last Chosen Train Target
-
-- When the last saved Train read used a different target from the current
-  recommendation, offer a shortcut beside the target field to reuse that
-  duration. Keep the current recommendation as the default.
-- Fill the override for this read when the reader chooses the shortcut. Keep
-  **Start reading** as a separate action.
+- Show minutes and seconds near a commitment or target so 1:59 does not read
+  as “2 minutes of reading” before the two-minute commitment is met.
+- Label uncertain time as an estimate and wait for duration confirmation before
+  reporting a milestone. Correcting a sleep-affected 10-minute Train read to
+  five minutes currently leaves “Your chosen target is reached” on screen.
+- Verify both cases and keep duration storage and training rules unchanged.
 
 ## Preserve Cue Choices Before Starting a Read
 
@@ -75,32 +58,10 @@ Work on these first, in order:
   navigation. Keep the existing defaults for a new read. A global cue setting
   of **Off** still prevents cue requests.
 
-## Return to the Previous View With Back
+## Verify on a Physical Android Device
 
-- Make idle Read, Settings, and Progress navigation work with browser Back.
-  Back from Settings currently leaves the app and can lose an unstarted Train
-  target draft.
-- Verify that Back from Settings returns to Read with its draft. Keep active
-  reads and pending feedback governed by the existing session state when
-  navigating history. Check Back in an installed Android window as well.
-
-## Make the Current Navigation View Easy to See
-
-- Mark the current Read, Progress, or Settings view with a visible underline or
-  border. The existing tint has only 1.07:1 contrast against the page and loses
-  its distinction in Chrome's forced-colors mode.
-- Keep `aria-current` and the separate keyboard focus indicator. Verify that
-  the active marker remains visible in forced colors and meets the [WCAG 2.2
-  non-text contrast requirement](https://www.w3.org/TR/WCAG22/#non-text-contrast)
-  of at least 3:1 against adjacent colors.
-
-## Let Readers Hide the Live Timer
-
-- Offer **Hide timer** and **Show timer** during a read for readers who want to
-  leave the screen visible without watching the digits. Keep **Finish**,
-  **Pause**, **Resume**, and timing warnings accessible.
-- Apply the choice to the current read only. Verify that showing the timer
-  restores the current elapsed time and keeps keyboard focus predictable.
+- Run the existing [Android device checks](README.md#platform-findings-and-remaining-checks),
+  especially lock and resume, cue delivery, installation, and offline reopen.
 
 ## Bring Reading Actions Closer on Small Screens
 
@@ -115,23 +76,36 @@ Work on these first, in order:
   generous and cue limitations visible before the read. Verify that a new reader
   can find **Start reading** without prompting or scrolling past setup decisions.
 
-## Keep Finish Duration and Milestone Messages Consistent
+## Make Action Status Messages Announce Reliably
 
-- Show minutes and seconds near a commitment or target so 1:59 does not read
-  as “2 minutes of reading” before the two-minute commitment is met.
-- Label uncertain time as an estimate and wait for duration confirmation before
-  reporting a milestone. Correcting a sleep-affected 10-minute Train read to
-  five minutes currently leaves “Your chosen target is reached” on screen.
-- Verify both cases and keep duration storage and training rules unchanged.
+- Keep an empty status region exposed to assistive technology before the user
+  acts. The page and dialog regions currently appear with their text already
+  populated, which can cause the first message to be missed.
+- Check cue previews, save results, and invalid Settings targets with a screen
+  reader. Keep the ticking timer silent.
 
-## Preserve Keyboard Focus When Retrying a Failed Save
+## Explain the Next Train Recommendation
 
-- Put the storage error and **Retry storage** near the feedback form's save
-  controls. On a short phone viewport a failed tap on **Save read** can appear
-  to do nothing because the error is entirely above the visible area.
-- Keep focus on **Retry storage** if it fails again. When storage recovers,
-  return focus to **Save read** so the reader can submit the preserved answers.
-  Check both outcomes with the keyboard in a short viewport.
+- After saving a Train read, show the next recommended target and briefly
+  explain why it changed or stayed the same. For example, explain when two
+  Comfortable reads at the same target led to a two-minute increase.
+- Use the existing recommendation replay so the explanation follows the same
+  rules after overrides, feedback edits, and deletions. Describe the reported
+  outcome and the rule that applied. For Two-minute start and Just read, use a
+  simple save confirmation.
+- When an interruption or uncertain timing makes the read ineligible for Train
+  changes, explain this before asking for a **Lost the thread** estimate. Keep
+  feedback and the estimate optional for readers who want them in their history.
+
+## Make the Current Navigation View Easy to See
+
+- Mark the current Read, Progress, or Settings view with a visible underline or
+  border. The existing tint has only 1.07:1 contrast against the page and loses
+  its distinction in Chrome's forced-colors mode.
+- Keep `aria-current` and the separate keyboard focus indicator. Verify that
+  the active marker remains visible in forced colors and meets the [WCAG 2.2
+  non-text contrast requirement](https://www.w3.org/TR/WCAG22/#non-text-contrast)
+  of at least 3:1 against adjacent colors.
 
 ## Keep the Reader's Place After Changing History
 
@@ -142,14 +116,6 @@ Work on these first, in order:
 - Verify both actions on an earlier read loaded with **Show earlier reads**.
   Keep Cancel and Escape returning focus to the original button.
 
-## Make Action Status Messages Announce Reliably
-
-- Keep an empty status region exposed to assistive technology before the user
-  acts. The page and dialog regions currently appear with their text already
-  populated, which can cause the first message to be missed.
-- Check cue previews, save results, and invalid Settings targets with a screen
-  reader. Keep the ticking timer silent.
-
 ## Expose Consequences of Destructive Confirmations
 
 - Give destructive confirmation dialogs an accessible description using their
@@ -157,3 +123,38 @@ Work on these first, in order:
   while the consequence is available separately in reading order.
 - Verify the description with **Clear all local data**. Keep Cancel as the
   initial focus and preserve Escape and focus restoration.
+
+## Restore Sound for Future Reading Cues
+
+- Offer **Enable sound** during a running read when the reader selected sound,
+  the audio context is suspended after returning to the app, and a future cue
+  is still eligible. Use the reader's gesture to restore audio without pausing
+  the read or changing its recorded duration or interruptions.
+- Keep missed cues silent. Verify that the next eligible foreground cue sounds
+  once, denied audio leaves the read usable, and a late audio response after
+  Finish or backgrounding produces no cue.
+
+## Return to the Previous View With Back
+
+- Make idle Read, Settings, and Progress navigation work with browser Back.
+  Back from Settings currently leaves the app and can lose an unstarted Train
+  target draft.
+- Verify that Back from Settings returns to Read with its draft. Keep active
+  reads and pending feedback governed by the existing session state when
+  navigating history. Check Back in an installed Android window as well.
+
+## Reuse the Last Chosen Train Target
+
+- When the last saved Train read used a different target from the current
+  recommendation, offer a shortcut beside the target field to reuse that
+  duration. Keep the current recommendation as the default.
+- Fill the override for this read when the reader chooses the shortcut. Keep
+  **Start reading** as a separate action.
+
+## Let Readers Hide the Live Timer
+
+- Offer **Hide timer** and **Show timer** during a read for readers who want to
+  leave the screen visible without watching the digits. Keep **Finish**,
+  **Pause**, **Resume**, and timing warnings accessible.
+- Apply the choice to the current read only. Verify that showing the timer
+  restores the current elapsed time and keeps keyboard focus predictable.
