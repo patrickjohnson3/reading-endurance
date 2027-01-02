@@ -197,6 +197,15 @@ async function tabTo(p, selector) {
   }
   throw new Error(`Control not reachable by Tab: ${selector}`);
 }
+async function statusRegion(reader, selector) {
+  const { root } = await reader.send('DOM.getDocument');
+  const { nodeId } = await reader.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+  const { nodes: [region] } = await reader.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
+  assert.equal(region.ignored, false, `${selector} must be exposed even before it has a message`);
+  assert.equal(region.role.value, 'status');
+  assert.equal(region.properties.find(property => property.name === 'live')?.value.value, 'polite');
+  return region.nodeId;
+}
 const test = async (name, fn) => { await fn(); console.log(`PASS ${name}`); };
 let p;
 try {
@@ -323,6 +332,35 @@ try {
     await p.wait('#start-form');
     assert.equal((await p.data()).settings.initialTarget, 10);
   });
+  await test('page status is exposed before preview, invalid target and save messages', async () => {
+    const reader = await page(await context());
+    const message = () => reader.evaluate('document.querySelector("#notice").textContent');
+    try {
+      await reader.wait('#setup-form');
+      assert.equal(await message(), '');
+      const region = await statusRegion(reader, '#notice');
+      assert.equal(await reader.evaluate('document.querySelector("#notice").getBoundingClientRect().height'), 0);
+      await reader.click('#setup-form summary'); await reader.click('[data-action=preview]');
+      assert.match(await message(), /Preview requested/);
+      assert.equal(await statusRegion(reader, '#notice'), region);
+
+      await reader.click('#setup-form [type=submit]'); await reader.click('[data-view=settings]');
+      assert.equal(await message(), '');
+      assert.equal(await statusRegion(reader, '#notice'), region);
+      await reader.click('#target-form input'); await reader.set('#target-form input', '61');
+      assert.match(await message(), /Enter a whole number from 2 to 60/);
+      assert.equal(await reader.evaluate('document.activeElement.matches("#target-form input[aria-invalid=true]")'), true);
+
+      await reader.click('[data-view=read]'); await reader.click('#start-form [type=submit]'); await reader.wait('#timer');
+      await reader.advance(1000); await reader.advance(1000);
+      assert.equal(await reader.evaluate('document.querySelector("#timer").textContent'), '00:02');
+      assert.equal(await reader.evaluate('document.querySelector("#timer").getAttribute("aria-live")'), 'off');
+      assert.equal(await message(), '');
+      await reader.click('[data-action=finish]'); await reader.click('#feedback-form [name=skip]');
+      assert.match(await message(), /Read saved/);
+      assert.equal(await statusRegion(reader, '#notice'), region);
+    } finally { await close(reader); }
+  });
   await test('frequent hidden clock samples retain five locked minutes and never replay cues', async () => {
     const reader = await page(await context());
     try {
@@ -440,7 +478,7 @@ try {
       await reader.click('#recovery-form [type=submit]'); await reader.wait('[data-action=pause]');
       assert.equal((await reader.data()).active.activeMs, 495000, 'Failed attempts, recovery-screen time and successful write time are excluded');
       assert.equal((await reader.data()).active.state, 'running');
-      assert.equal(await reader.evaluate('document.querySelector("#notice").hidden'), true, 'Retry instructions must not remain on the reading surface');
+      assert.equal(await reader.evaluate('document.querySelector("#notice").textContent'), '', 'Retry instructions must not remain on the reading surface');
       await reader.evaluate('oldRecoveryForm.requestSubmit(); oldRecoveryForm.requestSubmit();');
       await reader.advance(30000);
       assert.equal((await reader.data()).active.activeMs, 525000, 'Repeated recovery cannot reset the live baseline');
@@ -1578,11 +1616,13 @@ try {
         await reader.click(row + ' [data-action=edit]'); await reader.wait('#edit-form');
         assert.match(await reader.evaluate('document.querySelector("#dialog > p").textContent'), new RegExp('^' + duration + ' active minutes'));
         await reader.click('#edit-form [value=challenging]'); await reader.click('#edit-form [type=submit]');
+        await until(() => reader.evaluate('document.querySelector("#notice").textContent.startsWith("Feedback updated")'), 'edit save status');
         sessions[i] = { ...sessions[i], outcome: 'challenging' };
         assert.deepEqual((await reader.data()).sessions, sessions, 'Only the selected imported ID may be edited');
         await reader.click(row + ' [data-action=delete]'); await reader.wait('#confirm-form');
         assert.match(await reader.evaluate('document.querySelector("#dialog > p").textContent'), new RegExp('^' + duration + ' min'));
         await reader.click('#confirm-form [type=submit]');
+        await until(() => reader.evaluate('document.querySelector("#notice").textContent === "Read deleted."'), 'delete confirmation status');
         sessions.splice(i, 1);
         assert.deepEqual((await reader.data()).sessions, sessions, 'Only the selected imported ID may be deleted');
       }
@@ -1897,6 +1937,8 @@ try {
       await editor.click('#start-form [type=submit]'); await editor.advance(120000);
       await editor.click('[data-action=finish]'); await editor.click('#feedback-form [name=skip]');
       await editor.click('[data-view=progress]'); await editor.click('[data-action=edit]');
+      assert.equal(await editor.evaluate('document.querySelector("#dialog-notice").textContent'), '');
+      const modalStatus = await statusRegion(editor, '#dialog-notice');
       await editor.click('#edit-form [value=lost]'); await editor.set('#edit-form [name=estimate]', '1.5');
       const saved = await editor.data();
       await failWrites(); await editor.click('#edit-form .primary');
@@ -1934,9 +1976,10 @@ try {
       assert.equal(await editor.evaluate('document.querySelector("#edit-form [name=estimate]").value'), '1.5');
       assert.equal(await editor.evaluate('document.querySelector("#edit-form [name=outcome]:checked").value'), 'lost');
       assert.equal(await editor.evaluate('document.activeElement.dataset.action'), 'close-dialog', 'Retry must leave focus on an available dialog control');
-      const { nodes } = await editor.send('Accessibility.getFullAXTree');
-      assert.ok(nodes.some(n => !n.ignored && n.role?.value === 'status'), 'Retry status must be exposed inside the dialog');
-      await tabTo(editor, '#edit-form .primary'); await editor.press('Enter'); await editor.wait('.history');
+      assert.equal(await statusRegion(editor, '#dialog-notice'), modalStatus);
+      assert.match(await editor.evaluate('document.querySelector("#dialog-notice").textContent'), /Local storage is working/);
+      await tabTo(editor, '#edit-form .primary'); await editor.press('Enter');
+      await until(() => editor.evaluate('!document.querySelector("#dialog").open && document.querySelector("#notice").textContent.startsWith("Feedback updated")'), 'feedback result after closing the dialog');
       assert.equal((await editor.data()).sessions.length, 1);
       assert.equal((await editor.data()).sessions[0].engagedMinutes, 1.5);
       await editor.click('[data-view=settings]'); await editor.click('[data-action=clear]');

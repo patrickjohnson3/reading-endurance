@@ -960,10 +960,13 @@ and worker queries require their APIs and a supported context.
 | Focus disappears after a transition | Inspect `render()`, `renderReadingInPlace()`, the dialog close handler, and whether the previously focused control was replaced/disabled. |
 | Browser test fails or hangs | Read the first assertion/timeout and Chrome startup stderr; check executable path and CDP compatibility. Rerun with `SCREENSHOT_DIR` outside the repository for retained images. |
 
-Keep the timer's `aria-live="off"`; announce exceptional status once through
-`announce()` and expose errors through `showError()`, including their in-dialog
-regions. Native dialog Cancel/Escape and opener focus restoration are part of
-the interaction contract. Chart information must remain available in readable history.
+Keep the timer's `aria-live="off"`. Keep the page's status region exposed while
+empty, and do the same inside an open dialog. Use `announce()` for action
+results in the current region and `showError()` for storage errors. When an
+action closes a modal, let the empty page region reappear before reporting the
+result. See [W3C's status message technique](https://www.w3.org/WAI/WCAG21/Techniques/aria/ARIA22).
+Native dialog Cancel/Escape and opener focus restoration are part of the
+interaction contract. Chart information must remain available in readable history.
 
 ## Platform findings and remaining checks
 
@@ -1042,7 +1045,10 @@ for vibration and sound, volume/silent/DND behavior, automatic sleep prevention
 with the option on/off, manual screen lock, battery-saver behavior, actual background
 and resume/sleep arithmetic, installation, offline launch, and data durability.
 Also inspect TalkBack, browser text scaling, and safe areas/cutouts in installed
-portrait and landscape launches on device. No real-device pass is claimed.
+portrait and landscape launches on device. With TalkBack, check the first cue
+preview, an invalid Settings target (such as 61), **Save read**, and **Save
+feedback**. The status should be spoken without moving focus to it. Between Start
+and Finish, the advancing timer should stay quiet. No real-device pass is claimed.
 
 ## Known limitations and roadmap status
 

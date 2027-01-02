@@ -7,14 +7,6 @@ Items are ordered by priority.
 - Run the existing [Android device checks](README.md#platform-findings-and-remaining-checks),
   especially lock and resume, cue delivery, installation, and offline reopen.
 
-## Make Action Status Messages Announce Reliably
-
-- Keep an empty status region exposed to assistive technology before the user
-  acts. The page and dialog regions currently appear with their text already
-  populated, which can cause the first message to be missed.
-- Check cue previews, save results, and invalid Settings targets with a screen
-  reader. Keep the ticking timer silent.
-
 ## Explain the Next Train Recommendation
 
 - After saving a Train read, show the next recommended target and briefly

@@ -56,9 +56,9 @@ function timerText(ms) {
   return `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`;
 }
 function announce(message) {
-  document.querySelectorAll('#notice, #dialog-notice').forEach(box => {
-    box.textContent = message; box.hidden = !message;
-  });
+  const region = $(dialog.open ? '#dialog-notice' : '#notice');
+  region.textContent = message;
+  if (dialog.open) $('#notice').textContent = '';
 }
 function showError(message) {
   document.querySelectorAll('#storage-error, #dialog-storage-error').forEach(box => {
@@ -447,8 +447,16 @@ function stopCue() {
 function openDialog(html) {
   dialogReturnFocus = document.activeElement;
   // Content outside this native dialog is inert, including the page's live regions.
-  dialog.innerHTML = `${html}<div id="dialog-notice" role="status" class="notice" hidden></div><div id="dialog-storage-error" role="alert" class="notice error" hidden></div>`;
+  dialog.innerHTML = `${html}<div id="dialog-notice" role="status" aria-atomic="true" class="notice"></div><div id="dialog-storage-error" role="alert" class="notice error" hidden></div>`;
   dialog.showModal();
+}
+function announceAfterDialog(message) {
+  const statusView = view;
+  $('#notice').textContent = '';
+  // Closing a modal exposes the page region again. Give it time to reappear empty.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (!dialog.open && view === statusView && !$('#notice').textContent) announce(message);
+  }));
 }
 dialog.addEventListener('close', () => {
   if (dialogReturnFocus?.isConnected) dialogReturnFocus.focus();
@@ -460,8 +468,12 @@ function confirmAction(title, explanation, label, action) {
     event.preventDefault();
     event.submitter.disabled = true;
     const result = await action();
-    if (result !== false) dialog.close();
-    else if (event.submitter.isConnected) event.submitter.disabled = false;
+    if (result === false) {
+      if (event.submitter.isConnected) event.submitter.disabled = false;
+      return;
+    }
+    dialog.close();
+    if (result) announceAfterDialog(result);
   });
 }
 
@@ -558,7 +570,9 @@ function saveFeedback(form, skip, editedOrder) {
     render();
     const saved = editedOrder === undefined ? next.sessions.at(-1) : null;
     const milestone = saved?.uncertain ? milestoneMessage(saved) : '';
-    announce(`${editedOrder !== undefined ? 'Feedback updated' : 'Read saved'}. ${milestone ? `${milestone} ` : ''}Training recommendation: ${rec()} minutes.`);
+    const message = `${editedOrder !== undefined ? 'Feedback updated' : 'Read saved'}. ${milestone ? `${milestone} ` : ''}Training recommendation: ${rec()} minutes.`;
+    if (editedOrder === undefined) announce(message);
+    else announceAfterDialog(message);
   } catch (error) { announce(error.message); }
 }
 
@@ -677,7 +691,7 @@ document.addEventListener('change', async event => {
       if (!persist(imported)) return false;
       clock = null; needsRecovery = !!db.active && db.active.state !== 'awaiting-feedback';
       readDraft = { ...READ_DEFAULTS };
-      view = 'read'; normalizeCue(); render(); announce('Data imported.');
+      view = 'read'; normalizeCue(); render(); return 'Data imported.';
     });
   } catch (error) {
     if (isCurrentImport()) announce(error.message || 'The JSON file could not be read. Existing data has been kept.');
@@ -772,7 +786,7 @@ document.addEventListener('click', async event => {
       needsRecovery ? 'Discard session' : 'Discard read', () => {
       const next = structuredClone(db); next.active = null;
       if (!persist(next)) return false;
-      clock = null; needsRecovery = false; stopCue(); render(); announce('Read discarded.');
+      clock = null; needsRecovery = false; stopCue(); render(); return 'Read discarded.';
     });
   } else if (action === 'edit') {
     const order = Number(button.closest('li').dataset.order);
@@ -787,7 +801,7 @@ document.addEventListener('click', async event => {
     confirmAction('Delete this read?', `${readDescription(record)}. The read will be removed and training will be recalculated from the remaining history.`, 'Delete read', () => {
       const next = structuredClone(db); next.sessions = next.sessions.filter(s => s.id !== record.id);
       if (!persist(next)) return false;
-      render(); announce('Read deleted.');
+      render(); return 'Read deleted.';
     });
   } else if (action === 'clear') {
     confirmAction('Clear all local data?', 'All local reads, settings, pending feedback, and manual target changes will be removed. Export first if you want to keep them.', 'Clear all data', () => {
@@ -798,7 +812,7 @@ document.addEventListener('click', async event => {
         store.save(fresh);
         db = fresh; corrupt = false; clearError(); clock = null; needsRecovery = false; mode = 'start'; view = 'read';
         readDraft = { ...READ_DEFAULTS };
-        stopCue(); render(); announce('Local data cleared.');
+        stopCue(); render(); return 'Local data cleared.';
       } catch { showError('Storage is inaccessible. Local data could not be cleared.'); return false; }
     });
   }
