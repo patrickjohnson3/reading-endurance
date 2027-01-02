@@ -2,15 +2,6 @@
 
 Items are ordered by priority.
 
-## Keep Finish Duration and Milestone Messages Consistent
-
-- Show minutes and seconds near a commitment or target so 1:59 does not read
-  as “2 minutes of reading” before the two-minute commitment is met.
-- Label uncertain time as an estimate and wait for duration confirmation before
-  reporting a milestone. Correcting a sleep-affected 10-minute Train read to
-  five minutes currently leaves “Your chosen target is reached” on screen.
-- Verify both cases and keep duration storage and training rules unchanged.
-
 ## Preserve Cue Choices Before Starting a Read
 
 - Keep the confidence and target cue selections for the pending read when

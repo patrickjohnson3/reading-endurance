@@ -161,10 +161,12 @@ it. **Clear all local data…** also removes all of those items after confirmati
   page was closed or on this screen is not added. **Discard this session…** asks
   before deleting this read; your other saved reads stay. Recovered reads remain
   interrupted and do not change training or longest-engaged records.
-- After **Finish**, duration is frozen. If asked to confirm active time, check the
-  **Minutes** and **Seconds**, adjust them if needed, then save. Leaving both
-  fields untouched keeps the original duration. Save your feedback before
-  closing because unsubmitted answers are not restored on reload.
+- After **Finish**, the timer stops and reading time is shown in minutes and
+  seconds. If the time is estimated, check the **Minutes** and **Seconds**,
+  adjust them if needed, then save. Leaving both fields untouched keeps the
+  original duration. Any milestone for an estimated read is shown after saving
+  and uses the duration you confirmed. Save your feedback before closing because
+  unsubmitted answers are not restored on reload.
 - If saving fails, keep the page open, check that your browser allows local storage,
   and choose **Retry storage**. After a failed feedback save, look beside the
   save buttons. When storage recovers, focus returns to the save button so you

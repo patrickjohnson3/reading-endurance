@@ -1303,6 +1303,26 @@ try {
       assert.equal(sessions[0].activeMs, 125000);
     } finally { await close(reader); }
   });
+  await test('Finish shows whole seconds and reports a milestone at its actual deadline', async () => {
+    const reader = await page(await context());
+    try {
+      await reader.set('#setup-cue', 'off'); await reader.click('#setup-form [type=submit]');
+      for (const [mode, duration, heading, milestone, reached] of [
+        ['start', 119999.5, '1 min 59 sec of reading.', /Your two-minute starting commitment is met/, false],
+        ['start', 120000, '2 min 0 sec of reading.', /Your two-minute starting commitment is met/, true],
+        ['train', 599999.5, '9 min 59 sec of reading.', /Your chosen target is reached/, false],
+        ['train', 600000, '10 min 0 sec of reading.', /Your chosen target is reached/, true],
+      ]) {
+        await reader.click(`input[name=mode][value=${mode}]`);
+        await reader.click('#start-form [type=submit]'); await reader.wait('#timer'); await reader.advance(duration);
+        await reader.click('[data-action=finish]'); await reader.wait('#feedback-form');
+        assert.equal(await reader.evaluate('document.querySelector("#main h1").textContent'), heading);
+        assert.equal(milestone.test(await reader.text()), reached);
+        await reader.click('#feedback-form [name=skip]'); await reader.wait('#start-form');
+        assert.equal((await reader.data()).sessions.at(-1).activeMs, duration);
+      }
+    } finally { await close(reader); }
+  });
   await test('independent Train journey reaches targets, advances recommendations and replays edits/deletion', async () => {
     const reader = await page(await context());
     try {
@@ -1605,11 +1625,11 @@ try {
       await reader.evaluate('navigator.serviceWorker.ready'); await reader.send('Page.reload'); await reader.wait('#setup-form');
       assert.equal(await reader.evaluate('!!navigator.serviceWorker.controller'), true, 'Exercise the cached app shell');
       await reader.set('#setup-cue', 'vibration'); await reader.click('#setup-form [type=submit]');
-      for (const [beforeLock, afterLock] of [[9, 19], [1, 11]]) {
+      for (const [beforeLock, afterLock] of [[9, 19], [1, 10]]) {
         await reader.click('input[name=mode][value=train]'); await reader.click('#target-cue');
         await reader.click('#start-form [type=submit]'); await reader.wait('#timer'); await reader.advance(beforeLock * 60000);
         await reader.evaluate(`testVisible(false); document.dispatchEvent(new Event('freeze'));
-          testClock.shift(600000); document.dispatchEvent(new Event('resume')); testVisible(true);`);
+          testClock.shift(${(afterLock - beforeLock) * 60000}); document.dispatchEvent(new Event('resume')); testVisible(true);`);
         assert.equal(await reader.evaluate('document.querySelector("#timer").textContent'), `${afterLock}:00`);
         const running = (await reader.data()).active;
         assert.equal(running.activeMs, afterLock * 60000);
@@ -1619,6 +1639,8 @@ try {
         await reader.evaluate(`document.dispatchEvent(new Event('resume')); testVisible(true);`);
         assert.equal((await reader.data()).active.activeMs, running.activeMs, 'Repeated resume events must not double-count sleep');
         await reader.click('[data-action=finish]'); await reader.wait('#feedback-form');
+        assert.doesNotMatch(await reader.text(), /Your chosen target is reached/, 'The estimate must not earn a milestone');
+        assert.equal(await reader.evaluate('document.querySelector(".confirmed-duration legend").textContent'), 'Estimated active time');
         assert.equal(await reader.evaluate('document.querySelector("[name=confirmedMinutes]").value'), String(afterLock));
         assert.equal(await reader.evaluate('document.querySelector("[name=confirmedSeconds]").value'), '0');
         await reader.advance(60000);
@@ -1626,10 +1648,18 @@ try {
         await reader.set('[name=confirmedSeconds]', ''); await reader.click('#feedback-form [name=skip]');
         assert.equal(await reader.has('#feedback-form'), true, 'Ambiguous sleep time still requires confirmation');
         await reader.set('[name=confirmedSeconds]', '0'); await reader.click('input[value=comfortable]');
+        const correctedBelowTarget = beforeLock === 1;
+        if (correctedBelowTarget) {
+          await reader.set('[name=confirmedMinutes]', '5');
+          assert.doesNotMatch(await reader.text(), /Your chosen target is reached/);
+        }
         await reader.click('#feedback-form .primary'); await reader.wait('#start-form');
         const saved = (await reader.data()).sessions.at(-1);
-        assert.equal(saved.activeMs, afterLock * 60000);
+        assert.equal(saved.activeMs, (correctedBelowTarget ? 5 : afterLock) * 60000);
         assert.equal(saved.uncertain, true); assert.equal(saved.interruptions, 1);
+        assert.equal(saved.targetSignal.passed, true, 'The observed deadline remains recorded after a correction');
+        const notice = await reader.evaluate('document.querySelector("#notice").textContent');
+        assert.equal(notice.includes('Your chosen target is reached.'), !correctedBelowTarget);
         assert.match(await reader.text(), /Recommended: 10 minutes/, 'Uncertain reads must not advance training');
         assert.equal(await reader.evaluate('cueCalls.length'), 0, 'Neither deadline may emit a late cue');
       }

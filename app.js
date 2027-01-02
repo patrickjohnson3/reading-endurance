@@ -215,14 +215,22 @@ function feedbackFields(session, confirmingDuration = false) {
       : `Between 0 and ${Math.floor(session.activeMs / 600) / 100} minutes.`} Leave blank if you do not know. Stopping when you lose the thread is appropriate.</p></div>`;
 }
 
+function milestoneMessage(session) {
+  if (session.mode === 'start' && session.activeMs >= 120000) return 'Your two-minute starting commitment is met.';
+  if (session.mode === 'train' && session.activeMs >= session.targetMinutes * 60000) return 'Your chosen target is reached.';
+  return '';
+}
+
 function renderFeedback() {
   const s = db.active;
   const seconds = Math.floor(s.activeMs / 1000);
-  return `<p class="eyebrow">Read finished</p><h1>${minutes(s.activeMs)} minutes of reading.</h1>
-    <p class="muted">${s.mode === 'start' && s.activeMs >= 120000 ? 'Your two-minute starting commitment is met.' : s.mode === 'train' && s.activeMs >= s.targetMinutes * 60000 ? 'Your chosen target is reached.' : 'This reading time can be saved.'} The timer is stopped.</p>
+  const duration = `${Math.floor(seconds / 60)} min ${seconds % 60} sec`;
+  const summary = s.uncertain ? '' : (milestoneMessage(s) || 'This reading time can be saved.');
+  return `<p class="eyebrow">Read finished</p><h1>${s.uncertain ? 'Confirm reading time.' : `${duration} of reading.`}</h1>
+    <p class="muted">${summary ? `${summary} ` : ''}The timer is stopped.</p>
     ${s.interruptions ? '<p class="help">Interrupted read. Active segments are added for total time, not called continuous reading.</p>' : ''}
-    <form id="feedback-form">${s.uncertain ? `<fieldset class="panel confirmed-duration"><legend>Confirmed active time</legend>
-      <p>Timing was interrupted or the device clock changed. Confirm or correct the active duration. This read will remain marked uncertain and interrupted.</p>
+    <form id="feedback-form">${s.uncertain ? `<fieldset class="panel confirmed-duration"><legend>Estimated active time</legend>
+      <p>Timing was interrupted or the device clock changed. Check or correct this estimate before saving. This read will remain marked uncertain and interrupted.</p>
       <div class="row">
         <label class="field"><span>Minutes</span><input name="confirmedMinutes" type="number" inputmode="numeric" min="0" max="${MAX_CONFIRMED_MINUTES}" step="1" value="${Math.floor(seconds / 60)}" required></label>
         <label class="field"><span>Seconds</span><input name="confirmedSeconds" type="number" inputmode="numeric" min="0" max="59" step="1" value="${seconds % 60}" required></label>
@@ -543,7 +551,9 @@ function saveFeedback(form, skip, editedOrder) {
     clock = null;
     if (editedOrder !== undefined) dialog.close(); else view = 'read';
     render();
-    announce(`${editedOrder !== undefined ? 'Feedback updated' : 'Read saved'}. Training recommendation: ${rec()} minutes.`);
+    const saved = editedOrder === undefined ? next.sessions.at(-1) : null;
+    const milestone = saved?.uncertain ? milestoneMessage(saved) : '';
+    announce(`${editedOrder !== undefined ? 'Feedback updated' : 'Read saved'}. ${milestone ? `${milestone} ` : ''}Training recommendation: ${rec()} minutes.`);
   } catch (error) { announce(error.message); }
 }
 
