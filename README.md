@@ -110,8 +110,9 @@ and reopen. Updates wait for those tabs to close and retain local reading data.
 After saving or discarding a read, the navigation offers:
 
 - **Read** to choose a mode and start again. Train shows a recommendation with an
-  override. A valid override stays in the Read form when you visit Settings or
-  Progress and return before starting. Just read has no duration target.
+  override. A valid override and your choices for the two cues stay in the Read
+  form when you visit Settings or Progress and return before starting. **Off** in
+  Settings prevents both cues. Just read has no duration target.
 - **Progress** for reading totals and history. **Show earlier reads** reveals older
   history. Each saved read has **Edit feedback** and **Delete…** controls. Edits and
   deletions recalculate the training recommendation.
@@ -1056,9 +1057,9 @@ The app does not guarantee locked-screen cues, exact background scheduling, or
 output under silent/DND policies. Its optional screen wake lock is best effort;
 it requests no notification permission.
 
-Navigating away from Read resets its per-read cue controls. A Train target draft
-is held in memory until you start a read. It is cleared on reload, import, or
-data reset. Unsubmitted engagement answers and estimates are lost on reload.
+Per-read cue choices and the Train target draft are held in memory until you start
+a read. They are cleared on reload, import, or data reset. Unsubmitted engagement
+answers and estimates are lost on reload.
 A persisted awaiting-feedback read keeps its frozen duration. Error-state export
 downloads the model, not those form drafts. Saving any mode currently announces
 the training recommendation without a session-specific explanation.

@@ -18,13 +18,14 @@ const modeNames = { start: 'Two-minute start', train: 'Train', free: 'Just read'
 const outcomeNames = { comfortable: 'Comfortable', challenging: 'Challenging but engaged', lost: 'Lost the thread', external: 'Stopped for another reason' };
 const HISTORY_BATCH_SIZE = 30;
 const MAX_CONFIRMED_MINUTES = 10080;
+const READ_DEFAULTS = { trainTarget: null, confidenceEnabled: true, targetCue: false };
 let db = emptyData();
 let store;
 let clock = null;
 let view = 'read';
 let historyLimit = HISTORY_BATCH_SIZE;
 let mode = 'start';
-let trainTargetDraft = null;
+let readDraft = { ...READ_DEFAULTS };
 let locked = false;
 let acquiring = false;
 let releaseLock;
@@ -182,12 +183,12 @@ function renderRead() {
       ['free','Just read','An open-ended timer. No prescribed duration.']].map(([key,name,description]) =>
       `<label class="mode"><input type="radio" name="mode" value="${key}" ${mode === key ? 'checked' : ''}><span><strong>${name}</strong><small>${description}</small></span></label>`).join('')}</fieldset>
     <section id="train-controls" class="panel" ${mode !== 'train' ? 'hidden' : ''}>
-    <label class="field"><span>Your target for this read</span><div class="row"><input name="target" id="session-target" type="number" min="2" max="60" step="1" value="${trainTargetDraft ?? target}" ${mode !== 'train' ? 'disabled' : ''} required><span>minutes</span></div></label>
+    <label class="field"><span>Your target for this read</span><div class="row"><input name="target" id="session-target" type="number" min="2" max="60" step="1" value="${readDraft.trainTarget ?? target}" ${mode !== 'train' ? 'disabled' : ''} required><span>minutes</span></div></label>
     <p class="help">Recommendation: ${target} minutes. An override is kept separately. Reaching your target never ends the read.</p>
-    <label class="check"><input id="target-cue" name="targetCue" type="checkbox" ${db.settings.cue === 'off' ? 'disabled' : ''}><span>Optional target cue — two short pulses, tones, or both</span></label>
+    <label class="check"><input id="target-cue" name="targetCue" type="checkbox"><span>Optional target cue — two short pulses, tones, or both</span></label>
     <p class="help" id="collision-note" hidden>At a two-minute target, only the confidence cue is used. Turn it off if you prefer the target cue.</p></section>
     <div class="panel"><p id="commitment">${mode === 'start' ? 'Two minutes counts. There is no longer target.' : mode === 'train' ? 'Read toward your chosen target; finish when you choose.' : 'Read for as long as you choose.'}</p>
-    ${db.settings.cue !== 'off' ? `<label class="check"><input type="checkbox" name="confidence" id="confidence" checked><span>Confidence cue at two active minutes — “You've got this.”</span></label>
+    ${db.settings.cue !== 'off' ? `<label class="check"><input type="checkbox" name="confidence" id="confidence" ${readDraft.confidenceEnabled ? 'checked' : ''}><span>Confidence cue at two active minutes — “You've got this.”</span></label>
       <p class="help">Keep this page visible and the screen unlocked for cues. Browser or device settings may suppress them. Timing continues without a cue. Keeping the screen awake is optional in Settings.</p>` : '<p class="help">Cues are off. Choose sound, vibration, or both in Settings.</p>'}</div>
     <button type="submit" class="primary wide">Start reading</button></form>`;
 }
@@ -338,7 +339,7 @@ function render(focus = true) {
   else main.innerHTML = view === 'progress' ? renderProgress() : view === 'settings' ? renderSettings() : renderRead();
   if (focus) { main.focus({ preventScroll: true }); window.scrollTo(0, 0); }
   if (view === 'settings') updateOfflineStatus();
-  syncCollision();
+  syncTargetCue();
   if (!wantsScreenWakeLock()) releaseScreenWakeLock();
 }
 
@@ -355,13 +356,15 @@ function renderReadingInPlace(action = main.contains(document.activeElement) ? d
   }
 }
 
-function syncCollision() {
+function syncTargetCue() {
   const input = $('#session-target');
   if (!input) return;
   const collision = Number(input.value) === 2 && !!$('#confidence')?.checked;
   $('#collision-note').hidden = !collision;
-  $('#target-cue').disabled = db.settings.cue === 'off' || collision;
-  if (collision) $('#target-cue').checked = false;
+  const targetCue = $('#target-cue');
+  if (collision) readDraft.targetCue = false;
+  targetCue.disabled = db.settings.cue === 'off' || collision;
+  targetCue.checked = !targetCue.disabled && readDraft.targetCue;
 }
 
 function confirmedActiveMs(form) {
@@ -505,7 +508,7 @@ async function startRead(form) {
     confidenceEnabled: !!form.elements.confidence?.checked,
     targetCue: !!form.elements.targetCue?.checked, wall: Date.now() });
   if (!persist(next)) { submit.disabled = false; return; }
-  trainTargetDraft = null;
+  readDraft = { ...READ_DEFAULTS };
   clock = new ReadingClock(db.active, performance.now(), Date.now());
   if (ready) announce('');
   render();
@@ -645,14 +648,16 @@ document.addEventListener('change', async event => {
     $('#session-target').disabled = mode !== 'train';
     $('#commitment').textContent = mode === 'start' ? 'Two minutes counts. There is no longer target.'
       : mode === 'train' ? 'Read toward your chosen target; finish when you choose.' : 'Read for as long as you choose.';
-    $('#target-cue').checked = false;
+    readDraft.targetCue = false;
   }
+  if (event.target.id === 'confidence') readDraft.confidenceEnabled = event.target.checked;
+  if (event.target.id === 'target-cue') readDraft.targetCue = event.target.checked;
   if (event.target.name === 'outcome') {
     const estimate = event.target.closest('form').querySelector('.estimate');
     estimate.hidden = event.target.value !== 'lost';
     estimate.querySelector('input').disabled = estimate.hidden;
   }
-  syncCollision();
+  syncTargetCue();
   markConfirmationEdit(event.target);
   const input = event.target;
   if (input.id !== 'import-file') return;
@@ -671,7 +676,7 @@ document.addEventListener('change', async event => {
       if (!isCurrentImport()) return;
       if (!persist(imported)) return false;
       clock = null; needsRecovery = !!db.active && db.active.state !== 'awaiting-feedback';
-      trainTargetDraft = null;
+      readDraft = { ...READ_DEFAULTS };
       view = 'read'; normalizeCue(); render(); announce('Data imported.');
     });
   } catch (error) {
@@ -681,7 +686,7 @@ document.addEventListener('change', async event => {
 
 document.addEventListener('input', event => {
   markRecoveryEdit(event.target);
-  if (event.target.id === 'session-target') syncCollision();
+  if (event.target.id === 'session-target') syncTargetCue();
   markConfirmationEdit(event.target);
 });
 
@@ -693,7 +698,7 @@ document.addEventListener('click', async event => {
     const target = $('#session-target');
     if (target && target.value !== target.defaultValue) {
       const minutes = target.valueAsNumber;
-      trainTargetDraft = Number.isInteger(minutes) && minutes >= 2 && minutes <= 60 ? minutes : null;
+      readDraft.trainTarget = Number.isInteger(minutes) && minutes >= 2 && minutes <= 60 ? minutes : null;
     }
     view = button.dataset.view; announce(''); render(); return;
   }
@@ -792,7 +797,7 @@ document.addEventListener('click', async event => {
         const fresh = emptyData();
         store.save(fresh);
         db = fresh; corrupt = false; clearError(); clock = null; needsRecovery = false; mode = 'start'; view = 'read';
-        trainTargetDraft = null;
+        readDraft = { ...READ_DEFAULTS };
         stopCue(); render(); announce('Local data cleared.');
       } catch { showError('Storage is inaccessible. Local data could not be cleared.'); return false; }
     });
@@ -860,7 +865,7 @@ function load() {
   try {
     store = new LocalStore(window.localStorage);
     db = store.load();
-    trainTargetDraft = null;
+    readDraft = { ...READ_DEFAULTS };
     corrupt = false; clearError(); normalizeCue();
     needsRecovery = !!db.active && db.active.state !== 'awaiting-feedback';
     clock = null; render();

@@ -2,15 +2,6 @@
 
 Items are ordered by priority.
 
-## Preserve Cue Choices Before Starting a Read
-
-- Keep the confidence and target cue selections for the pending read when
-  visiting Settings or Progress. Returning to Read currently restores the
-  checkbox defaults and can request a cue the reader turned off.
-- Verify that turning confidence off and the Train target cue on survives
-  navigation. Keep the existing defaults for a new read. A global cue setting
-  of **Off** still prevents cue requests.
-
 ## Verify on a Physical Android Device
 
 - Run the existing [Android device checks](README.md#platform-findings-and-remaining-checks),

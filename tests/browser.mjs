@@ -1278,6 +1278,52 @@ try {
       assert.equal(await target(), '35', 'An invalid draft must not override the recommendation');
     } finally { await close(reader); }
   });
+  await test('per-read cue choices survive navigation and yield to the global Off setting', async () => {
+    const reader = await page(await context());
+    try {
+      await reader.set('#setup-cue', 'vibration'); await reader.click('#setup-form [type=submit]');
+      await reader.wait('#start-form'); await reader.click('input[name=mode][value=train]');
+      await reader.set('#session-target', '3');
+      const choices = () => reader.evaluate(`[
+        document.querySelector('#confidence')?.checked ?? null,
+        document.querySelector('#target-cue').checked,
+        document.querySelector('#target-cue').disabled
+      ]`);
+      await reader.click('#confidence'); await reader.click('#target-cue');
+      for (const view of ['progress', 'settings']) {
+        await reader.click(`[data-view=${view}]`); await reader.click('[data-view=read]');
+        assert.deepEqual(await choices(), [false, true, false], `Keep both choices when returning from ${view}`);
+      }
+      await reader.click('[data-view=settings]'); await reader.set('#settings-cue', 'off');
+      await reader.click('[data-view=read]');
+      assert.deepEqual(await choices(), [null, false, true], 'Off makes both per-read cues unavailable');
+      await reader.click('[data-view=settings]'); await reader.set('#settings-cue', 'vibration');
+      await reader.click('[data-view=read]');
+      assert.deepEqual(await choices(), [false, true, false], 'Re-enabling cues restores choices for this prepared read');
+      await reader.click('#start-form [type=submit]'); await reader.wait('#timer');
+      await reader.advance(119000); await reader.advance(1000);
+      assert.deepEqual(await reader.evaluate('cueCalls'), [], 'The reader opted out of confidence');
+      await reader.advance(59000); await reader.advance(1000);
+      assert.deepEqual(await reader.evaluate('cueCalls'), [[200, 100, 200]], 'The reader opted into the target cue');
+      await reader.click('[data-action=finish]'); await reader.click('#feedback-form [name=skip]'); await reader.wait('#start-form');
+      assert.deepEqual(await choices(), [true, false, false], 'A new read starts with the original cue defaults');
+
+      await reader.set('#session-target', '3'); await reader.click('#target-cue');
+      await reader.set('#session-target', '2');
+      assert.deepEqual(await choices(), [true, false, true], 'Confidence still takes precedence at two minutes');
+      await reader.set('#session-target', '3'); await reader.click('#target-cue');
+      await reader.click('[data-view=settings]'); await reader.set('#settings-cue', 'off');
+      await reader.click('[data-view=read]');
+      await reader.evaluate('cueCalls.length = 0');
+      await reader.click('#start-form [type=submit]'); await reader.wait('#timer');
+      await reader.advance(119000); await reader.advance(1000);
+      await reader.advance(59000); await reader.advance(1000);
+      const { active } = await reader.data();
+      assert.equal(active.cue, 'off');
+      assert.equal(active.confidence.passed, true); assert.equal(active.targetSignal.passed, true);
+      assert.deepEqual(await reader.evaluate('[cueCalls, audioCalls.tones]'), [[], 0], 'Off prevents requests at both deadlines');
+    } finally { await close(reader); }
+  });
   await test('two-minute start continues, cues once, freezes at Finish and saves neutrally', async () => {
     const reader = await page(await context());
     try {
