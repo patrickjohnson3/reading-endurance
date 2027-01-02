@@ -26,6 +26,7 @@ let chrome;
 let cdp;
 let shellRelease = null;
 let serverOffline = false;
+let unavailableShellAsset = null;
 const SECOND_INSTALLATION_PATH = '/other-installation/';
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png' };
 
@@ -218,7 +219,7 @@ try {
       const path = pathname.startsWith(SECOND_INSTALLATION_PATH) ? pathname.slice(SECOND_INSTALLATION_PATH.length - 1) : pathname;
       const file = resolve(root, `.${path.endsWith('/') ? path + 'index.html' : path}`);
       if (!file.startsWith(root + '/')) throw new Error('outside root');
-      if (shellRelease === 'broken' && path === '/icons/icon-512.png') {
+      if (path === unavailableShellAsset || (shellRelease === 'broken' && path === '/icons/icon-512.png')) {
         response.writeHead(503); response.end(); return;
       }
       let contents = await readFile(file);
@@ -2162,6 +2163,9 @@ try {
       await reader.click('#feedback-form [name=skip]'); await reader.wait('#start-form');
       await reader.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
       assert.equal(await reader.evaluate('navigator.serviceWorker.getRegistration().then(r => !!r.waiting)'), true);
+      await reader.click('[data-view=settings]');
+      await until(() => reader.evaluate('document.querySelector("#offline-status").textContent.includes("An update is ready")'), 'Settings reports the waiting update');
+      assert.equal(await reader.evaluate('document.querySelector("[data-action=repair-offline]").hidden'), true);
       await close(reader);
       reader = await page(upgradeContext);
       await reader.wait('#start-form');
@@ -2220,6 +2224,98 @@ try {
         serverOffline = false;
         await reader.send('Network.setCacheDisabled', { cacheDisabled: false });
       }
+    } finally {
+      shellRelease = null;
+      await close(reader);
+    }
+  });
+  await test('offline readiness checks the active shell and repairs a missing asset', async () => {
+    const reader = await page(await context());
+    try {
+      await reader.wait('#setup-form'); await reader.click('#setup-form [type=submit]');
+      await reader.evaluate('navigator.serviceWorker.ready');
+      await reader.send('Page.reload'); await reader.wait('#start-form');
+      assert.equal(await reader.evaluate('!!navigator.serviceWorker.controller'), true);
+      await reader.click('#start-form [type=submit]'); await reader.advance(30000);
+      await reader.click('[data-action=finish]'); await reader.click('#feedback-form [name=skip]');
+      const saved = await reader.data();
+      const status = () => reader.evaluate('document.querySelector("#offline-status").textContent');
+      const repair = '[data-action=repair-offline]';
+      await reader.click('[data-view=settings]');
+      await until(async () => (await status()).includes('Offline app shell is ready'), 'complete shell reports ready');
+      const activeCache = `reading-endurance:${origin}/:${cacheSuffix}`;
+      assert.equal(await reader.evaluate(`(async () => {
+        const cache = await caches.open(${JSON.stringify(activeCache)});
+        const copy = await cache.match('./core.js');
+        await (await caches.open('unrelated-offline-copy')).put('./core.js', copy);
+        return cache.delete('./core.js');
+      })()`), true);
+      await reader.click('[data-view=read]'); await reader.click('[data-view=settings]');
+      await until(async () => (await status()).includes('missing files'), 'missing asset is reported');
+      await reader.wait(repair);
+      for (const [width, height] of [[390, 844], [844, 390], [1280, 900]]) {
+        await reader.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 1000 });
+        assert.equal(await reader.evaluate(`(() => {
+          const button = document.querySelector(${JSON.stringify(repair)});
+          const rect = button.getBoundingClientRect();
+          return document.documentElement.scrollWidth <= innerWidth && rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth;
+        })()`), true, `Repair must fit and have a generous touch target at ${width}×${height}`);
+      }
+      await reader.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+      const { nodes } = await reader.send('Accessibility.getFullAXTree');
+      assert.ok(nodes.some(node => !node.ignored && node.role?.value === 'button' && node.name?.value === 'Repair offline access'));
+
+      await reader.send('Network.enable');
+      const setOffline = offline => reader.send('Network.emulateNetworkConditions', {
+        offline, latency: 0, downloadThroughput: offline ? 0 : -1, uploadThroughput: offline ? 0 : -1
+      });
+      await setOffline(true);
+      await until(async () => (await status()).includes('Connect to the internet'), 'repair asks for a connection');
+      assert.equal(await reader.evaluate(`document.querySelector(${JSON.stringify(repair)}).hidden`), true);
+      await setOffline(false); await reader.wait(repair);
+
+      unavailableShellAsset = '/core.js';
+      await reader.send('Page.bringToFront'); await tabTo(reader, repair); await reader.press('Enter');
+      await until(async () => (await status()).includes('could not be repaired'), 'failed repair is reported');
+      assert.equal(await reader.evaluate(`document.activeElement.matches(${JSON.stringify(repair)} + ':focus-visible')`), true);
+      assert.deepEqual(await reader.data(), saved);
+      unavailableShellAsset = null;
+      await reader.press('Enter');
+      await until(async () => (await status()).includes('Offline app shell is ready'), 'successful repair reports ready');
+      assert.deepEqual(await reader.data(), saved);
+
+      await reader.send('Network.setCacheDisabled', { cacheDisabled: true });
+      serverOffline = true;
+      await reader.send('Page.reload'); await reader.wait('#start-form');
+      assert.equal(await reader.evaluate('!!navigator.serviceWorker.controller'), true);
+      assert.deepEqual(await reader.data(), saved, 'Offline reopen after repair must retain reading history');
+      assert.equal(await reader.evaluate('caches.has("unrelated-offline-copy")'), true);
+    } finally {
+      unavailableShellAsset = null;
+      serverOffline = false;
+      await close(reader);
+    }
+  });
+  await test('repair stages a newer release in its own cache and leaves the old shell waiting', async () => {
+    const reader = await page(await context());
+    try {
+      await reader.wait('#setup-form'); await reader.click('#setup-form [type=submit]');
+      await reader.evaluate('navigator.serviceWorker.ready');
+      await reader.send('Page.reload'); await reader.wait('#start-form');
+      const initialCache = `reading-endurance:${origin}/:${cacheSuffix}`;
+      assert.equal(await reader.evaluate(`caches.open(${JSON.stringify(initialCache)}).then(cache => cache.delete('./core.js'))`), true);
+      await reader.click('[data-view=settings]');
+      await reader.wait('[data-action=repair-offline]');
+      const saved = await reader.data();
+      const loads = cdp.loads.get(reader.sessionId);
+      shellRelease = 'updated';
+      await reader.click('[data-action=repair-offline]');
+      await until(() => reader.evaluate('document.querySelector("#offline-status").textContent.includes("An update is ready")'), 'repair reports the waiting update');
+      assert.match(await reader.evaluate('document.querySelector("#offline-status").textContent'), /missing files/);
+      assert.equal(await reader.evaluate(`caches.open(${JSON.stringify(initialCache)}).then(cache => cache.match('./core.js').then(Boolean))`), false,
+        'A new release must not refill the active shell with its assets');
+      assert.equal(cdp.loads.get(reader.sessionId), loads, 'Repair must not reload the app');
+      assert.deepEqual(await reader.data(), saved);
     } finally {
       shellRelease = null;
       await close(reader);

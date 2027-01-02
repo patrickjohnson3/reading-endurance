@@ -2,14 +2,6 @@
 
 Items are ordered by priority.
 
-## Check the Shell Before Reporting Offline Readiness
-
-- Check the active worker's required cached assets before Settings reports
-  that the app is ready to reopen offline. With `core.js` missing, Settings
-  still reports readiness and the next offline launch shows an empty main area.
-- Offer repair when the reader is online. Verify that removing a required asset
-  changes the readiness message and that repair restores an offline launch.
-
 ## Retry Offline Setup After a Failed First Visit
 
 - Offer **Retry offline setup** in Settings when the first service-worker
