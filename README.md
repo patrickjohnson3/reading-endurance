@@ -96,10 +96,11 @@ for the computer running it. For hosting details, see
 Use the browser's **Install app** or **Add to Home screen** option if offered;
 installation is optional. The first visit needs a connection. With no read open,
 **Settings → Offline and installation** shows whether the app is ready to reopen
-offline. If required files are missing, connect to the internet and choose
-**Repair offline access**. The app checks for an update first. If one is ready,
-close all app tabs or windows and reopen to use it. Offline access depends on the
-browser retaining its cached files.
+offline. If the first setup fails, reconnect and choose **Retry offline setup**.
+If an existing installation is missing files, choose **Repair offline access**
+while online. Repair checks for an update first. If one is ready, close all app
+tabs or windows and reopen to use it. Offline access depends on the browser
+retaining its cached files.
 
 When an update is ready, finish and save your read, close all app tabs/windows,
 and reopen. Updates wait for those tabs to close and retain local reading data.
@@ -854,9 +855,9 @@ active read, retains pending feedback on an offline reload, and activates after
 the old controlled page closes. With the server offline and the HTTP cache
 disabled, the test opens the manifest start URL, checks the new stylesheet and
 icons, and saves the combined cue through the updated UI and validator.
-A separate check removes a required asset, exercises failed and successful repair,
-and reopens offline with reading history intact. Home-screen installation still
-requires a device check.
+Separate checks retry a failed first registration after reconnecting and repair a
+missing asset. Both verify an offline reopen with reading history intact.
+Home-screen installation still requires a device check.
 
 Tests are regression evidence, not a complete browser support matrix or a substitute
 for Android device and assistive-technology checks. The validation record below

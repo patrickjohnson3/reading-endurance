@@ -2229,6 +2229,66 @@ try {
       await close(reader);
     }
   });
+  await test('retry offline setup recovers a failed first registration without reloading', async () => {
+    unavailableShellAsset = '/sw.js';
+    const reader = await page(await context());
+    try {
+      await reader.wait('#setup-form');
+      await until(() => reader.evaluate('document.querySelector("#notice").textContent.includes("could not be installed")'),
+        'the initial worker request fails');
+      await reader.set('#setup-cue', 'off'); await reader.click('#setup-form [type=submit]');
+      await reader.click('#start-form [type=submit]'); await reader.wait('#timer'); await reader.advance(30000);
+      await reader.click('[data-action=finish]'); await reader.click('#feedback-form [name=skip]'); await reader.wait('#start-form');
+      const saved = await reader.data();
+      assert.equal(saved.sessions.length, 1, 'Reading and saving still work before offline setup succeeds');
+      await reader.click('[data-view=settings]');
+      const retry = '[data-action=retry-offline-setup]';
+      const status = () => reader.evaluate('document.querySelector("#offline-status").textContent');
+      await reader.wait(retry);
+
+      for (const [width, height] of [[390, 844], [844, 390], [1280, 900]]) {
+        await reader.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 1000 });
+        assert.equal(await reader.evaluate(`(() => {
+          const rect = document.querySelector(${JSON.stringify(retry)}).getBoundingClientRect();
+          return document.documentElement.scrollWidth <= innerWidth && rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth;
+        })()`), true, `Retry must fit and have a generous touch target at ${width}×${height}`);
+      }
+      await reader.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+      const { nodes } = await reader.send('Accessibility.getFullAXTree');
+      assert.ok(nodes.some(node => !node.ignored && node.role?.value === 'button' && node.name?.value === 'Retry offline setup'));
+
+      await reader.send('Network.enable');
+      const setOffline = offline => reader.send('Network.emulateNetworkConditions', {
+        offline, latency: 0, downloadThroughput: offline ? 0 : -1, uploadThroughput: offline ? 0 : -1
+      });
+      await setOffline(true);
+      await until(async () => (await status()).includes('Connect to the internet'), 'Settings asks for a connection');
+      assert.equal(await reader.evaluate(`document.querySelector(${JSON.stringify(retry)}).hidden`), true);
+      await setOffline(false); await reader.wait(retry);
+      const loads = cdp.loads.get(reader.sessionId);
+      await reader.send('Page.bringToFront'); await tabTo(reader, retry); await reader.press('Enter');
+      await until(async () => (await status()).includes('Offline setup could not finish'), 'a repeated registration failure is reported');
+      assert.equal(await reader.evaluate(`document.activeElement.matches(${JSON.stringify(retry)} + ':focus-visible')`), true);
+      assert.equal(await reader.evaluate('navigator.serviceWorker.getRegistration().then(Boolean)'), false);
+
+      unavailableShellAsset = null;
+      await reader.press('Enter');
+      await until(async () => (await status()).includes('Offline app shell is ready'), 'retry installs and verifies the shell');
+      assert.equal(await reader.evaluate(`document.querySelector(${JSON.stringify(retry)}).hidden`), true);
+      assert.equal(cdp.loads.get(reader.sessionId), loads, 'Retry must complete without navigating or reloading');
+      assert.deepEqual(await reader.data(), saved);
+
+      await reader.send('Network.setCacheDisabled', { cacheDisabled: true });
+      serverOffline = true;
+      await reader.send('Page.reload'); await reader.wait('#start-form');
+      assert.equal(await reader.evaluate('!!navigator.serviceWorker.controller'), true);
+      assert.deepEqual(await reader.data(), saved, 'Offline reopen after retry must retain reading history');
+    } finally {
+      unavailableShellAsset = null;
+      serverOffline = false;
+      await close(reader);
+    }
+  });
   await test('offline readiness checks the active shell and repairs a missing asset', async () => {
     const reader = await page(await context());
     try {

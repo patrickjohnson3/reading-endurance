@@ -42,6 +42,7 @@ let numberFormatter;
 let dateTimeFormatter;
 let offlineStatusCheck = 0;
 let repairingOffline = false;
+let registeringOffline = false;
 
 const escape = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const minutes = ms => numberFormatter.format(ms / 60000);
@@ -297,6 +298,7 @@ function renderSettings() {
     <button type="button" class="danger" data-action="clear">Clear all local data…</button></section>
     <section class="panel"><h2>Offline and installation</h2><p id="offline-status" role="status" tabindex="-1">${'serviceWorker' in navigator ? 'Checking offline access…' : 'Offline installation is unavailable in this browser.'}</p>
     <button type="button" data-action="repair-offline" hidden>Repair offline access</button>
+    <button type="button" data-action="retry-offline-setup" hidden>Retry offline setup</button>
     <p class="help">Use your browser's Install app or Add to Home screen option if available. Updates wait until all app tabs close; they never reload a read or pending feedback.</p></section>`;
 }
 
@@ -688,6 +690,9 @@ document.addEventListener('click', async event => {
   if (action === 'close-dialog') { dialog.close(); return; }
   if (action === 'retry-lock') { acquire(); return; }
   if (action === 'repair-offline' && locked && !db.active) { updateOfflineStatus(true); return; }
+  if (action === 'retry-offline-setup' && locked && !db.active && !button.hidden && navigator.onLine) {
+    registerOfflineWorker(button); return;
+  }
   if (action === 'retry-storage') {
     const feedbackForm = button.closest('#feedback-form');
     if (corrupt) load();
@@ -882,9 +887,11 @@ async function updateOfflineStatus(repair = false) {
   const status = $('#offline-status');
   if (!status || !('serviceWorker' in navigator)) return;
   const button = $('[data-action="repair-offline"]');
+  const retrySetup = $('[data-action="retry-offline-setup"]');
   if (repairingOffline) {
     status.textContent = 'Repairing offline access…';
     button.hidden = true;
+    retrySetup.hidden = true;
     return;
   }
   if (repair && (button.hidden || !navigator.onLine)) return;
@@ -922,19 +929,27 @@ async function updateOfflineStatus(repair = false) {
     const ready = registration?.active ? await requestShellStatus(registration.active, 'check-shell') : null;
     if (!current()) return;
     const update = registration?.waiting ? ' An update is ready. It will take effect after all app tabs close.'
-      : registration?.installing ? ' The browser is preparing the app shell.' : '';
+      : registration?.active && registration.installing ? ' The browser is preparing the app shell.' : '';
+    const settingUp = registeringOffline || !!registration?.installing;
+    const canRetrySetup = !registration?.active && !registration?.waiting && !settingUp;
     const guidance = navigator.onLine ? '' : ' Connect to the internet to repair offline access.';
     const message = ready === true ? 'Offline app shell is ready. Your data stays in local storage.'
       : repairFailed ? 'Offline access could not be repaired. Try again when you have a connection.'
       : ready === false ? `Offline app shell is missing files.${guidance}`
       : registration?.active ? 'Offline app shell could not be checked.'
-      : 'Offline app shell is not ready yet. Visit once online on HTTPS or localhost.';
+      : settingUp ? 'Setting up offline access…'
+      : !canRetrySetup ? 'Offline app shell is not ready yet.'
+      : navigator.onLine ? 'Offline setup could not finish. Try again while connected.'
+      : 'Offline setup is incomplete. Connect to the internet to retry.';
     status.textContent = message + update;
     button.hidden = !navigator.onLine || !!update || (ready !== false && !repairFailed);
+    retrySetup.hidden = !navigator.onLine || !canRetrySetup;
+    if (!retrySetup.hidden && document.activeElement === status) retrySetup.focus({ preventScroll: true });
   } catch {
     if (current()) {
       status.textContent = 'Offline app shell could not be checked.';
       button.hidden = true;
+      retrySetup.hidden = true;
     }
   } finally {
     if (repair) {
@@ -944,15 +959,34 @@ async function updateOfflineStatus(repair = false) {
     }
   }
 }
+const refreshOfflineStatus = () => updateOfflineStatus();
+function watchOfflineInstall(event) {
+  event.currentTarget.installing?.addEventListener('statechange', refreshOfflineStatus);
+}
+async function registerOfflineWorker(retryButton) {
+  if (registeringOffline) return;
+  registeringOffline = true;
+  if (retryButton) {
+    ++offlineStatusCheck;
+    const status = $('#offline-status');
+    status.textContent = 'Setting up offline access…';
+    status.focus({ preventScroll: true });
+    retryButton.hidden = true;
+  }
+  try {
+    const registration = await navigator.serviceWorker.register('./sw.js');
+    registration.addEventListener('updatefound', watchOfflineInstall);
+    registration.installing?.addEventListener('statechange', refreshOfflineStatus);
+  } catch {
+    if (!retryButton) announce('Offline app shell could not be installed. Reading and local history still work while this page is available.');
+  } finally {
+    registeringOffline = false;
+    updateOfflineStatus();
+  }
+}
 if ('serviceWorker' in navigator) {
-  const refreshOfflineStatus = () => updateOfflineStatus();
   window.addEventListener('online', refreshOfflineStatus);
   window.addEventListener('offline', refreshOfflineStatus);
-  navigator.serviceWorker.register('./sw.js').then(registration => {
-    const watchInstall = () => registration.installing?.addEventListener('statechange', refreshOfflineStatus);
-    registration.addEventListener('updatefound', watchInstall);
-    watchInstall();
-    refreshOfflineStatus();
-  }).catch(() => announce('Offline app shell could not be installed. Reading and local history still work while this page is available.'));
+  registerOfflineWorker();
 }
 acquire();

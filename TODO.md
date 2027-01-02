@@ -2,14 +2,6 @@
 
 Items are ordered by priority.
 
-## Retry Offline Setup After a Failed First Visit
-
-- Offer **Retry offline setup** in Settings when the first service-worker
-  registration fails. A temporary HTTP 503 for `sw.js` leaves the app usable
-  online, but reconnecting leaves the shell unavailable until reload.
-- Verify that retry after reconnecting reports when the shell is ready and
-  allows an offline reopen without requiring a reload to start setup again.
-
 ## Keep Finish Duration and Milestone Messages Consistent
 
 - Show minutes and seconds near a commitment or target so 1:59 does not read
