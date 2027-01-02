@@ -19,6 +19,7 @@ const outcomeNames = { comfortable: 'Comfortable', challenging: 'Challenging but
 const HISTORY_BATCH_SIZE = 30;
 const MAX_CONFIRMED_MINUTES = 10080;
 const READ_DEFAULTS = { trainTarget: null, confidenceEnabled: true, targetCue: false };
+const CUE_REQUIREMENT = 'Keep this page visible and the screen unlocked for cues. Cues may still be missed.';
 let db = emptyData();
 let store;
 let clock = null;
@@ -152,45 +153,47 @@ function cueSelect(id, value) {
     <option value="vibration" ${!vibrationAvailable ? 'disabled' : ''} ${value === 'vibration' ? 'selected' : ''}>Subtle vibration</option>
     <option value="sound" ${!Audio ? 'disabled' : ''} ${value === 'sound' ? 'selected' : ''}>Brief sound</option>
     <option value="both" ${!Audio || !vibrationAvailable ? 'disabled' : ''} ${value === 'both' ? 'selected' : ''}>Sound and vibration</option>
-  </select></label><p class="help">${vibrationAvailable ? 'Vibration is requested only where the browser supports it. Hardware and device settings may suppress it.' : 'Vibration is unavailable in this browser. The cue defaults to Off; sound is never substituted.'}</p>
+  </select></label>`;
+}
+
+function cuePreview(id) {
+  return `<p class="help">${vibrationAvailable ? 'Vibration depends on your browser and device settings.' : 'Vibration is unavailable in this browser. The cue defaults to Off; sound is never substituted.'}</p>
   ${Audio ? '' : '<p class="help">Sound is unavailable in this browser.</p>'}
   <button type="button" data-action="preview" data-select="${id}">Preview confidence cue</button>
   <p class="help">One short pulse, tone, or both means “You've got this.” Preview does not start a read. Sound plays only if you explicitly select it.</p>`;
 }
 
 function renderSetup() {
-  return `<p class="eyebrow">Make room for a few pages</p><h1>A little time to read.</h1>
-    <p class="intro muted">Use any physical book or ebook reader. This app keeps time while you read elsewhere.</p>
-    <form id="setup-form"><section class="panel"><h2>Start with two minutes</h2>
-    <p>Two minutes meets the starting commitment. A single optional cue means “You've got this.” Keep reading until you choose to finish.</p>
-    <p class="help">Two minutes is a design choice, not a measured threshold.</p>${cueSelect('setup-cue', vibrationAvailable ? 'vibration' : 'off')}
-    <p class="help">For cues, keep this page visible and the screen unlocked. Background or locked-screen cues may be missed. The screen can sleep by default; keeping it awake is optional in Settings.</p></section>
-    <section class="panel"><h2>For when you want to train</h2>
-    <label class="field"><span>Initial training target</span><select name="initialTarget">
-    ${[10,20,30,45,60].map(n => `<option value="${n}">${n} minutes</option>`).join('')}<option value="10">Not sure — start at 10 minutes</option></select></label>
-    <p class="help">An honest starting point, adjustable later. You can always choose an untargeted read.</p></section>
-    <button class="primary wide" type="submit">Use these settings</button></form>
-    <p class="footer-note">Only stored on this device. No account, book entry, or questionnaire.</p>`;
+  return `<h1>Start with two minutes.</h1>
+    <p class="muted">Use any book or ebook reader. Keep reading as long as you like.</p>
+    <form id="setup-form">${cueSelect('setup-cue', vibrationAvailable ? 'vibration' : 'off')}
+    <p class="help">An optional cue at two minutes means “You've got this.”${vibrationAvailable ? '' : ' Vibration is unavailable in this browser.'}</p>
+    <label class="field"><span>Initial Train target</span><select name="initialTarget">
+    <option value="10">10 minutes (default)</option>${[20,30,45,60].map(n => `<option value="${n}">${n} minutes</option>`).join('')}</select></label>
+    <p class="help">${CUE_REQUIREMENT}</p>
+    <button class="primary wide" type="submit">Continue to Read</button>
+    <details><summary>Cue preview and Train help</summary>${cuePreview('setup-cue')}
+    <p class="help">The Train target is a starting point. You can change it later or read without a target. Two minutes is a design choice for starting a read.</p></details></form>`;
 }
 
 function renderRead() {
   const target = rec();
-  return `<p class="eyebrow">One read at a time</p><h1>Open your book.</h1>
-    <p class="intro muted">Choose how to begin. Put your device down and read.</p>
+  return `<h1>Open your book.</h1>
     <form id="start-form"><fieldset class="modes"><legend>Choose a mode</legend>
-    ${[['start','Two-minute start','Start with two minutes. Continue as long as you like.'],
-      ['train','Train',`Recommended: ${target} minutes. Choose a target before you begin.`],
-      ['free','Just read','An open-ended timer. No prescribed duration.']].map(([key,name,description]) =>
+    ${[['start','Two-minute start','Two minutes counts.'],
+      ['train','Train',`Recommended: ${target} minutes`],
+      ['free','Just read','No time target.']].map(([key,name,description]) =>
       `<label class="mode"><input type="radio" name="mode" value="${key}" ${mode === key ? 'checked' : ''}><span><strong>${name}</strong><small>${description}</small></span></label>`).join('')}</fieldset>
     <section id="train-controls" class="panel" ${mode !== 'train' ? 'hidden' : ''}>
-    <label class="field"><span>Your target for this read</span><div class="row"><input name="target" id="session-target" type="number" min="2" max="60" step="1" value="${readDraft.trainTarget ?? target}" ${mode !== 'train' ? 'disabled' : ''} required><span>minutes</span></div></label>
-    <p class="help">Recommendation: ${target} minutes. An override is kept separately. Reaching your target never ends the read.</p>
-    <label class="check"><input id="target-cue" name="targetCue" type="checkbox"><span>Optional target cue — two short pulses, tones, or both</span></label>
+    <label class="field"><span>Target (minutes)</span><input name="target" id="session-target" type="number" min="2" max="60" step="1" value="${readDraft.trainTarget ?? target}" ${mode !== 'train' ? 'disabled' : ''} required></label>
+    <label class="check"><input id="target-cue" name="targetCue" type="checkbox"><span>Optional target cue</span></label>
     <p class="help" id="collision-note" hidden>At a two-minute target, only the confidence cue is used. Turn it off if you prefer the target cue.</p></section>
-    <div class="panel"><p id="commitment">${mode === 'start' ? 'Two minutes counts. There is no longer target.' : mode === 'train' ? 'Read toward your chosen target; finish when you choose.' : 'Read for as long as you choose.'}</p>
-    ${db.settings.cue !== 'off' ? `<label class="check"><input type="checkbox" name="confidence" id="confidence" ${readDraft.confidenceEnabled ? 'checked' : ''}><span>Confidence cue at two active minutes — “You've got this.”</span></label>
-      <p class="help">Keep this page visible and the screen unlocked for cues. Browser or device settings may suppress them. Timing continues without a cue. Keeping the screen awake is optional in Settings.</p>` : '<p class="help">Cues are off. Choose sound, vibration, or both in Settings.</p>'}</div>
-    <button type="submit" class="primary wide">Start reading</button></form>`;
+    ${db.settings.cue !== 'off' ? `<label class="check"><input type="checkbox" name="confidence" id="confidence" ${readDraft.confidenceEnabled ? 'checked' : ''}><span>Confidence cue at two active minutes</span></label>
+      <p class="help">${CUE_REQUIREMENT}</p>` : '<p class="help">Cues are off. Change them in Settings.</p>'}
+    <button type="submit" class="primary wide">Start reading</button>
+    <details><summary>About targets and cues</summary>
+    <p class="help">You can change the Train target for this read. The timer keeps going until you choose to finish.</p>
+    <p class="help">One pulse or tone means “You've got this.” The optional Train target cue uses two. Timing continues without cues. You can choose to keep the screen awake in Settings.</p></details></form>`;
 }
 
 function renderActive() {
@@ -198,8 +201,7 @@ function renderActive() {
   return `<p class="eyebrow">${modeNames[s.mode]}${s.state === 'paused' ? ' · Paused' : ''}</p>
     <h1 class="visually-title">${s.state === 'paused' ? 'Take your time.' : 'Time to read.'}</h1>
     <div class="timer" id="timer" role="timer" aria-label="Elapsed active reading time" aria-live="off">${timerText(s.activeMs)}</div>
-    <p class="muted">Active reading time${s.mode === 'train' ? ` · Target ${s.targetMinutes} min` : ''}</p>
-    <p class="help">${s.mode === 'start' ? 'Two minutes meets your commitment. Continue if you like.' : s.mode === 'train' ? 'Finish whenever you choose, including beyond the target.' : 'No target. Finish when you choose.'}</p>
+    <p class="reading-caption muted">Active reading time${s.mode === 'train' ? ` · Target ${s.targetMinutes} min` : ''}</p>
     <div class="reading-controls"><button type="button" class="primary" data-action="finish">Finish</button>
     <button type="button" data-action="${s.state === 'paused' ? 'resume' : 'pause'}" ${storageFailed ? 'disabled' : ''}>${s.state === 'paused' ? 'Resume' : 'Pause'}</button></div>
     ${db.settings.keepScreenAwake && s.state === 'running' ? `<p class="help" id="screen-wake-status" role="status">${screenWakeStatus()}</p>` : ''}
@@ -293,7 +295,7 @@ function renderSettings() {
   const target = rec();
   return `<p class="eyebrow">Make it work for you</p><h1>Settings.</h1>
     <p class="help">Changes save automatically. For a training target, leave the field or press Enter.</p>
-    <form id="cue-form" class="panel"><h2>One quiet confidence cue</h2>${cueSelect('settings-cue', db.settings.cue)}
+    <form id="cue-form" class="panel"><h2>One quiet confidence cue</h2>${cueSelect('settings-cue', db.settings.cue)}${cuePreview('settings-cue')}
     <p class="help">Cues need this page visible and the screen unlocked. Sound, vibration, silent mode, and Do Not Disturb depend on your browser and device. A target cue is separate, default-off, and selected before a Train read.</p></form>
     <form id="screen-form" class="panel"><h2>Screen</h2>
     <label class="check"><input type="checkbox" id="keep-screen-awake" name="keepScreenAwake" ${db.settings.keepScreenAwake ? 'checked' : ''} ${!screenWakeAvailable ? 'disabled' : ''} aria-describedby="screen-wake-help"><span>Keep screen awake while reading</span></label>
@@ -646,8 +648,6 @@ document.addEventListener('change', async event => {
     mode = event.target.value;
     $('#train-controls').hidden = mode !== 'train';
     $('#session-target').disabled = mode !== 'train';
-    $('#commitment').textContent = mode === 'start' ? 'Two minutes counts. There is no longer target.'
-      : mode === 'train' ? 'Read toward your chosen target; finish when you choose.' : 'Read for as long as you choose.';
     readDraft.targetCue = false;
   }
   if (event.target.id === 'confidence') readDraft.confidenceEnabled = event.target.checked;

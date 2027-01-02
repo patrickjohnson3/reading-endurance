@@ -203,13 +203,13 @@ implementation; its limitations are disclosed rather than hidden behind a wrappe
 
 ## First read
 
-Choose a cue (or Off), optionally preview it, and pick an initial Train target.
-“Not sure” uses 10 minutes. For a cue, keep this page visible and the screen
-unlocked; browser or device settings may still suppress it. The screen can sleep
-by default; **Settings → Screen** offers an optional wake lock. Timing works with
-cues Off.
+The initial Train target defaults to 10 minutes. You can change it, select a cue
+or Off, or open **Cue preview and Train help** to try the cue. For cues, keep the
+page visible and the screen unlocked. Your browser or device may still suppress
+the cue. The screen can sleep by default. **Settings → Screen** offers an optional
+wake lock. Timing works with cues Off.
 
-Save setup, leave Two-minute start selected, and press
+Choose **Continue to Read**, leave **Two-minute start** selected, and press
 **Start reading**. Put the device down and read your own book. Two active minutes
 meets the starting commitment; keep reading until you press **Finish**. Choose an
 optional engagement report or **Save without feedback**.
@@ -621,7 +621,7 @@ starter reading history:
 | `version` | Writes use `2`. Reads and imports accept `1` or `2`. |
 | `nextOrder` | Positive safe integer allocated when saving a session or manual target change. |
 | `settings.setup` | Whether first-run setup has been saved. |
-| `settings.initialTarget` | Whole minutes, 2–60, used as the replay starting point. Setup offers 10, 20, 30, 45, 60, or Not sure (10). |
+| `settings.initialTarget` | Whole minutes, 2–60, used as the replay starting point. Setup offers 10 (default), 20, 30, 45, or 60. |
 | `settings.cue` | `off`, `vibration`, `sound`, or `both` (v2 only). Empty storage uses Off. Setup starts with vibration if the API exists. |
 | `settings.keepScreenAwake` | Boolean, off by default. Validation normalizes a missing field to `false` and rejects nonbooleans. |
 | `sessions` | Completed session records; maximum 50,000 accepted by validation. |

@@ -315,6 +315,7 @@ try {
   p = await page(contextId);
   await test('setup and preview from a gesture do not start a read', async () => {
     await p.wait('#setup-form');
+    await p.click('#setup-form summary');
     await p.click('[data-action=preview]');
     assert.equal(await p.evaluate('cueCalls.length'), 1);
     assert.equal((await p.data())?.active ?? null, null);
@@ -572,7 +573,8 @@ try {
   await test('preview and timed vibration cues request longer brief pulses', async () => {
     const reader = await page(await context());
     try {
-      await reader.set('#setup-cue', 'vibration'); await reader.click('[data-action=preview]');
+      await reader.set('#setup-cue', 'vibration'); await reader.click('#setup-form summary');
+      await reader.click('[data-action=preview]');
       assert.equal(await reader.data(), null, 'Preview must not start or persist a read');
       await reader.click('#setup-form [type=submit]'); await reader.wait('#start-form');
       await reader.click('input[name=mode][value=train]'); await reader.set('#session-target', '3');
@@ -640,6 +642,7 @@ try {
       await reader.set('#setup-cue', 'both');
       await reader.evaluate(`Object.defineProperty(AudioContext.prototype, 'state', { get: () => 'suspended' });
         AudioContext.prototype.resume = () => Promise.reject(new Error('Sound unavailable'));`);
+      await reader.click('#setup-form summary');
       await reader.click('[data-action=preview]');
       await until(() => reader.evaluate('cueCalls.length === 1'), 'vibration preview when audio fails');
       assert.match(await reader.text(), /Sound could not be enabled/);
@@ -1015,6 +1018,49 @@ try {
     assert.equal(await p.evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
     await p.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   });
+  await test('the first read and short reading controls are reachable without scrolling', async () => {
+    const reader = await page(await context());
+    const setup = '#setup-form [type=submit]';
+    const start = '#start-form [type=submit]';
+    const buttonInView = selector => reader.evaluate(`(() => {
+      const button = document.querySelector(${JSON.stringify(selector)});
+      const { x, y, width, height, bottom } = button.getBoundingClientRect();
+      return { scroll: scrollY, top: y, height, bottom, viewport: visualViewport.height,
+        hit: button.contains(document.elementFromPoint(x + width / 2, y + height / 2)) };
+    })()`);
+    const checkButton = async (selector, name, minHeight = 48) => {
+      const bounds = await buttonInView(selector);
+      assert.ok(bounds.scroll === 0 && bounds.top >= 0 && bounds.height >= minHeight && bounds.bottom <= bounds.viewport && bounds.hit,
+        `${name} must be usable at the top of the page: ${JSON.stringify(bounds)}`);
+    };
+    try {
+      await reader.wait('#setup-form');
+      await checkButton(setup, 'Setup action');
+      assert.match(await reader.text(), /Keep this page visible and the screen unlocked for cues/);
+      assert.equal(await reader.evaluate('document.querySelector("#setup-form [name=initialTarget]").selectedOptions[0].textContent'), '10 minutes (default)');
+      await tabTo(reader, setup); await reader.press('Tab');
+      assert.equal(await reader.evaluate('document.activeElement.matches("#setup-form summary:focus-visible")'), true);
+      await reader.press('Enter'); await reader.wait('#setup-form [data-action=preview]');
+      assert.equal(await reader.data(), null, 'Opening optional help does not save setup or start a read');
+      await reader.press('Enter'); await tabTo(reader, setup); await reader.press('Enter'); await reader.wait('#start-form');
+      await checkButton(start, 'Start reading');
+      assert.match(await reader.text(), /Keep this page visible and the screen unlocked for cues/);
+      await reader.click('input[name=mode][value=train]');
+      await reader.evaluate('scrollTo(0, 0)');
+      await checkButton(start, 'Start reading in Train');
+      assert.equal(await reader.evaluate('document.querySelector("#session-target").value'), '10');
+      await reader.click('#start-form summary');
+      assert.match(await reader.text(), /The timer keeps going until you choose to finish/);
+      await reader.click('input[name=mode][value=start]');
+      await reader.click(start); await reader.wait('#timer');
+      for (const [width, height] of [[320, 280], [568, 320]]) {
+        await reader.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+        await reader.evaluate('scrollTo(0, 0)');
+        await checkButton('[data-action=finish]', `Finish at ${width}×${height}`, 64);
+        await checkButton('[data-action=pause]', `Pause at ${width}×${height}`, 64);
+      }
+    } finally { await close(reader); }
+  });
   await test('navigation labels remain clickable at 320px with 200% text', async () => {
     await p.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
     await p.send('Page.setFontSizes', { fontSizes: { standard: 32 } });
@@ -1072,6 +1118,8 @@ try {
       await large.evaluate('document.querySelector("#main").focus()');
       await large.set('#setup-cue', 'off');
       await large.click('#setup-form [type=submit]'); await large.wait('#start-form'); await fits();
+      await large.click('input[name=mode][value=train]'); await fits();
+      await large.click('input[name=mode][value=start]');
       await large.click('#start-form [type=submit]'); await large.wait('#timer'); await fits();
       await large.advance(121000);
       await large.click('[data-action=pause]'); await large.wait('[data-action=resume]'); await fits();
@@ -1089,7 +1137,8 @@ try {
     try {
       await small.set('#setup-cue', 'off'); await small.click('#setup-form [type=submit]'); await small.wait('#start-form');
       await small.click('#start-form [type=submit]'); await small.wait('#timer'); await small.advance(30000);
-      await small.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 300, deviceScaleFactor: 1, mobile: true });
+      await small.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 280, deviceScaleFactor: 1, mobile: true });
+      await small.send('Page.setFontSizes', { fontSizes: { standard: 32 } });
       await small.evaluate('document.querySelector("[data-action=pause]").scrollIntoView({block:"center"})');
       const scroll = await small.evaluate('scrollY');
       assert.ok(scroll > 0, 'The controls must initially require scrolling');
@@ -2524,6 +2573,7 @@ try {
   await test('sound preview, confidence and target tones stop without late playback', async () => {
     const sound = await page(await context(), true);
     await sound.wait('#setup-form'); await sound.set('#setup-cue', 'sound');
+    await sound.click('#setup-form summary');
     await sound.click('[data-action=preview]');
     assert.equal(await sound.evaluate('audioCalls.tones'), 1);
     await sound.click('#setup-form [type=submit]'); await sound.wait('#start-form');

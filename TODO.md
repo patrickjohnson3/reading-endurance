@@ -7,19 +7,6 @@ Items are ordered by priority.
 - Run the existing [Android device checks](README.md#platform-findings-and-remaining-checks),
   especially lock and resume, cue delivery, installation, and offline reopen.
 
-## Bring Reading Actions Closer on Small Screens
-
-- Bring the primary action forward in first-run setup and on Read. Make the
-  default 10-minute Train target clear and keep longer cue and training
-  explanations available on demand.
-- Reduce repeated copy before **Start reading** and tighten vertical spacing
-  around **Finish** and **Pause** in short reading viewports. Starting at
-  390 × 844 already requires scrolling, and **Finish** falls below the fold
-  at 320 × 280.
-- Check narrow portrait at enlarged text and short landscape. Keep touch targets
-  generous and cue limitations visible before the read. Verify that a new reader
-  can find **Start reading** without prompting or scrolling past setup decisions.
-
 ## Make Action Status Messages Announce Reliably
 
 - Keep an empty status region exposed to assistive technology before the user
